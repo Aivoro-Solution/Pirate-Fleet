@@ -1,0 +1,195 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from src.config.database import Base
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+class MapConfig(Base):
+    """Static configuration for the 6 Pirate Fleet harbors."""
+
+    __tablename__ = "maps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    unlock_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    max_crew: Mapped[int] = mapped_column(Integer, nullable=False)
+    free_initial_crew: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    loot_per_pirate_per_day: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_pirate_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_hold: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_hold_upgrade_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    daily_withdraw_limit_usd: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class User(Base):
+    """Telegram Mini App player account with dual Gold balances & anti-abuse tracking."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True, nullable=False)
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    gold_balance: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    upgrade_gold_balance: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    partner_balance: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    referred_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    referral_bonus_paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    referral_flagged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    signup_ip: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    total_claim_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_claim_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_claim_date: Mapped[date] = mapped_column(Date, nullable=False, default=utc_today)
+    daily_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_ad_date: Mapped[date] = mapped_column(Date, nullable=False, default=utc_today)
+    daily_treasure_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_boost_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ad_claim_credits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_ad_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    daily_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    daily_streak_claimed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    maps: Mapped[list["UserMap"]] = relationship("UserMap", back_populates="user", cascade="all, delete-orphan")
+
+
+class UserMap(Base):
+    """Per-user unlocked harbor progress with snapshot accrual timestamps and 2x boost."""
+
+    __tablename__ = "user_maps"
+    __table_args__ = (UniqueConstraint("user_id", "map_id", name="uq_user_map"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    map_id: Mapped[int] = mapped_column(ForeignKey("maps.id"), nullable=False, index=True)
+    crew_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hold_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    stored_unclaimed_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    last_claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    boost_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unlocked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    user: Mapped["User"] = relationship("User", back_populates="maps")
+    map_config: Mapped["MapConfig"] = relationship("MapConfig")
+
+
+class CrewContract(Base):
+    """75-day validity contracts for hired crew batches (Map 1 starter 10 are permanent)."""
+
+    __tablename__ = "crew_contracts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    map_id: Mapped[int] = mapped_column(ForeignKey("maps.id"), nullable=False, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_permanent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    hired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    settled_expired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+
+
+class Withdrawal(Base):
+    """Player USDT withdrawal requests subject to map-tier caps and 24h cooldown."""
+
+    __tablename__ = "withdrawals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    amount_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    amount_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    network: Mapped[str] = mapped_column(String(24), nullable=False)
+    address: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+
+class WalletTransaction(Base):
+    """Audit log for USDT deposits and withdrawals."""
+
+    __tablename__ = "wallet_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    tx_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    network: Mapped[str] = mapped_column(String(24), nullable=False)
+    amount_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    amount_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class TreasuryLedger(Base):
+    """Internal 70% Prize Pool / 10% Referral Pool / 20% Admin Margin split on USDT deposits."""
+
+    __tablename__ = "treasury_ledger"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    wallet_tx_id: Mapped[int | None] = mapped_column(ForeignKey("wallet_transactions.id"), nullable=True)
+    deposit_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    prize_pool_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    referral_pool_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    admin_margin_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class AdView(Base):
+    """AdsGram server-verified rewarded ad audit log."""
+
+    __tablename__ = "ad_views"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    placement: Mapped[str] = mapped_column(String(24), nullable=False)
+    map_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reward_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    transaction_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+
+class QuestClaim(Base):
+    """Tracks one-time milestone quest claims per user."""
+
+    __tablename__ = "quest_claims"
+    __table_args__ = (UniqueConstraint("user_id", "quest_id", name="uq_user_quest_claim"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    quest_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    reward_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    reward_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class SupportTicket(Base):
+    """Player support requests submitted from Captain's Log Contacts."""
+
+    __tablename__ = "support_tickets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticket_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    topic: Mapped[str] = mapped_column(String(64), nullable=False)
+    message: Mapped[str] = mapped_column(String(1000), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)

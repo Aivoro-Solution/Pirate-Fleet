@@ -1,0 +1,187 @@
+from datetime import datetime
+from typing import Literal
+from pydantic import BaseModel, Field
+
+
+class AuthInitRequest(BaseModel):
+    referral_code: str | None = Field(default=None, description="Optional start_param e.g. ref_12345")
+
+
+class HireCrewRequest(BaseModel):
+    quantity: Literal[1, 10, 50] | None = None
+    mode: Literal["fixed", "max"] = "fixed"
+
+
+class ClaimMapRequest(BaseModel):
+    ad_verified: bool = False
+    ad_token: str | None = None
+
+
+class DepositRequest(BaseModel):
+    network: Literal["USDT-BEP20", "USDT-TON"]
+    amount_usdt: float = Field(..., ge=1.0)
+
+
+class WithdrawRequest(BaseModel):
+    network: Literal["USDT-BEP20", "USDT-TON"]
+    address: str = Field(..., min_length=6, max_length=128)
+    amount_gold: float = Field(..., ge=50_000)
+
+
+class ReferralFriendResponse(BaseModel):
+    telegram_id: int
+    username: str | None
+    claims_completed: int
+    bonus_unlocked: bool
+    flagged: bool
+    joined_at: datetime
+
+
+class MapStateResponse(BaseModel):
+    id: int
+    name: str
+    unlocked: bool
+    can_unlock: bool
+    unlock_cost: int
+    max_crew: int
+    crew_count: int
+    loot_per_pirate_per_day: int
+    base_pirate_cost: int
+    hold_level: int
+    max_hold_level: int
+    hold_capacity: int
+    next_hold_capacity: int | None
+    hold_upgrade_cost: int | None
+    fill_duration_hours: float | None
+    stored_unclaimed_gold: float
+    pending_gold: float
+    total_claimable_gold: float
+    daily_withdraw_limit_usd: int
+    bulk_hire_costs: dict[str, int]
+    max_affordable_crew: int
+    max_affordable_cost: int
+    boost_active: bool
+    boost_remaining_seconds: int
+    boost_eligible: bool
+    next_contract_expires_at: datetime | None
+    active_contract_count: int
+
+
+class TransactionResponse(BaseModel):
+    id: int
+    tx_type: str
+    network: str
+    amount_usdt: float
+    amount_gold: float
+    status: str
+    created_at: datetime
+
+
+class TreasuryEntryResponse(BaseModel):
+    id: int
+    deposit_usdt: float
+    prize_pool_usdt: float
+    referral_pool_usdt: float
+    admin_margin_usdt: float
+    created_at: datetime
+
+
+class QuestStateResponse(BaseModel):
+    id: str
+    title: str
+    description: str
+    reward_gold: float
+    reward_type: Literal["gold", "upgrade_gold"]
+    progress: int
+    target: int
+    claimed: bool
+    icon: Literal["anchor", "coins", "compass", "users"]
+
+
+class SupportTicketRequest(BaseModel):
+    topic: str = Field(..., min_length=2, max_length=64)
+    message: str = Field(..., min_length=3, max_length=1000)
+
+
+class SupportTicketResponse(BaseModel):
+    ticket_code: str
+    topic: str
+    status: str
+    created_at: datetime
+
+
+class GameStateResponse(BaseModel):
+    telegram_id: int
+    username: str | None
+    gold_balance: float
+    upgrade_gold_balance: float
+    total_spendable_gold: float
+    usdt_equivalent: float
+    total_hourly_gold_rate: float
+    partner_balance: float
+    partner_transfer_min_gold: float
+    deposit_gold_per_usdt: int
+    withdraw_gold_per_usdt: int
+    min_deposit_usdt: float
+    min_withdraw_gold: int
+    daily_withdraw_limit_usd: int
+    withdraw_cooldown_remaining_seconds: int
+    total_claim_count: int
+    daily_claim_count: int
+    free_claim_limit: int
+    requires_ad_for_next_claim: bool
+    ad_claim_credits: int
+    daily_ad_count: int
+    max_daily_ads: int
+    daily_treasure_ad_count: int
+    max_treasure_ads_per_day: int
+    daily_boost_ad_count: int
+    max_boost_ads_per_day: int
+    ad_cooldown_remaining_seconds: int
+    daily_streak: int
+    daily_streak_claimed_date: str | None
+    last_withdraw_at: datetime | None
+    referral_link: str
+    friends: list[ReferralFriendResponse]
+    maps: list[MapStateResponse]
+    quests: list[QuestStateResponse]
+    transactions: list[TransactionResponse]
+    treasury_ledger: list[TreasuryEntryResponse]
+
+
+class ClaimResponse(BaseModel):
+    claimed_gold: float
+    gold_credited: float
+    upgrade_gold_credited: float
+    gold_balance: float
+    upgrade_gold_balance: float
+    daily_claim_count: int
+    requires_ad_for_next_claim: bool
+    partner_commission_credited: float
+    referral_signup_bonus_triggered: bool
+    state: GameStateResponse
+
+
+class AdRewardResponse(BaseModel):
+    placement: str
+    reward_upgrade_gold: float
+    boost_expires_at: datetime | None
+    ad_claim_credits: int
+    daily_ad_count: int
+    state: GameStateResponse
+
+
+class LeaderboardEntryResponse(BaseModel):
+    rank: int
+    telegram_id: int
+    username: str
+    total_gold: float
+    unlocked_maps: int
+    total_claims: int
+    is_current_user: bool
+
+
+class LeaderboardResponse(BaseModel):
+    entries: list[LeaderboardEntryResponse]
+    current_user_rank: int
+

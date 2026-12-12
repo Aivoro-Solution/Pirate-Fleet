@@ -1,0 +1,245 @@
+import hmac
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from sqlalchemy.orm import Session
+
+from src.config.database import get_db
+from src.config.settings import settings
+from src.middleware.telegram_auth import AuthenticatedTelegramUser, get_current_telegram_user
+from src.models.schemas import (
+    AdRewardResponse,
+    AuthInitRequest,
+    ClaimMapRequest,
+    ClaimResponse,
+    DepositRequest,
+    GameStateResponse,
+    HireCrewRequest,
+    LeaderboardResponse,
+    SupportTicketRequest,
+    SupportTicketResponse,
+    WithdrawRequest,
+)
+from src.services import game_service
+
+router = APIRouter(prefix="/api", tags=["pirate-fleet"])
+
+
+def _extract_client_ip(request: Request) -> str | None:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else None
+
+
+@router.post("/auth/init", response_model=GameStateResponse)
+def auth_init(
+    request: Request,
+    payload: AuthInitRequest | None = None,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.init_or_get_user(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        username=tg_user.username,
+        referral_code=payload.referral_code if payload else None,
+        signup_ip=_extract_client_ip(request),
+    )
+
+
+@router.get("/state", response_model=GameStateResponse)
+def get_state(
+    request: Request,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.init_or_get_user(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        username=tg_user.username,
+        signup_ip=_extract_client_ip(request),
+    )
+
+
+@router.post("/maps/{map_id}/unlock", response_model=GameStateResponse)
+def unlock_map(
+    map_id: int,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.unlock_map(db=db, telegram_id=tg_user.telegram_id, map_id=map_id)
+
+
+@router.post("/maps/{map_id}/hire", response_model=GameStateResponse)
+def hire_crew(
+    map_id: int,
+    payload: HireCrewRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.hire_crew(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        map_id=map_id,
+        quantity=payload.quantity,
+        mode=payload.mode,
+    )
+
+
+@router.post("/maps/{map_id}/upgrade-hold", response_model=GameStateResponse)
+def upgrade_hold(
+    map_id: int,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.upgrade_hold(db=db, telegram_id=tg_user.telegram_id, map_id=map_id)
+
+
+@router.post("/maps/{map_id}/claim", response_model=ClaimResponse)
+def claim_map(
+    map_id: int,
+    payload: ClaimMapRequest | None = None,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> ClaimResponse:
+    req = payload or ClaimMapRequest()
+    return game_service.claim_map_loot(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        map_id=map_id,
+        ad_verified=req.ad_verified,
+        ad_token=req.ad_token,
+    )
+
+
+@router.post("/referral/transfer", response_model=GameStateResponse)
+def transfer_partner(
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.transfer_partner_balance(db=db, telegram_id=tg_user.telegram_id)
+
+
+@router.get("/ads/reward", response_model=AdRewardResponse)
+def adsgram_reward_callback(
+    userid: int | None = Query(default=None, description="AdsGram userid (telegram_id)"),
+    placement: str = Query(default="treasure", description="claim | treasure | boost"),
+    map_id: int | None = Query(default=None),
+    transaction_id: str | None = Query(default=None),
+    secret: str | None = Query(default=None),
+    x_telegram_init_data: str | None = Header(default=None),
+    x_telegram_user_id: int | None = Header(default=None),
+    x_telegram_username: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> AdRewardResponse:
+    if settings.adsgram_secret:
+        if not hmac.compare_digest(secret or "", settings.adsgram_secret):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid AdsGram secret")
+        if userid is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Missing userid for AdsGram S2S callback",
+            )
+        target_tg_id = userid
+    else:
+        tg_user = get_current_telegram_user(
+            x_telegram_init_data=x_telegram_init_data,
+            x_telegram_user_id=x_telegram_user_id,
+            x_telegram_username=x_telegram_username,
+        )
+        if userid is not None and userid != tg_user.telegram_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot trigger ad reward for another user without AdsGram secret",
+            )
+        target_tg_id = tg_user.telegram_id
+
+    return game_service.process_adsgram_reward(
+        db=db,
+        telegram_id=target_tg_id,
+        placement=placement,
+        map_id=map_id,
+        transaction_id=transaction_id,
+        secret=secret,
+    )
+
+
+@router.post("/wallet/deposit", response_model=GameStateResponse)
+def wallet_deposit(
+    payload: DepositRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.deposit_usdt(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        network=payload.network,
+        amount_usdt=payload.amount_usdt,
+    )
+
+
+@router.get("/leaderboard", response_model=LeaderboardResponse)
+def get_leaderboard(
+    limit: int = Query(default=20, ge=1, le=50),
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> LeaderboardResponse:
+    return game_service.get_leaderboard(db=db, current_telegram_id=tg_user.telegram_id, limit=limit)
+
+
+@router.post("/wallet/withdraw", response_model=GameStateResponse)
+def wallet_withdraw(
+    payload: WithdrawRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.request_withdrawal(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        network=payload.network,
+        address=payload.address,
+        amount_gold=payload.amount_gold,
+    )
+
+
+@router.post("/quests/{quest_id}/claim", response_model=GameStateResponse)
+def claim_quest_endpoint(
+    quest_id: str,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.claim_quest(db=db, telegram_id=tg_user.telegram_id, quest_id=quest_id)
+
+
+@router.post("/streak/claim", response_model=GameStateResponse)
+def claim_daily_streak_endpoint(
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.claim_daily_streak(db=db, telegram_id=tg_user.telegram_id)
+
+
+@router.post("/support/tickets", response_model=SupportTicketResponse)
+def create_support_ticket_endpoint(
+    payload: SupportTicketRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> SupportTicketResponse:
+    return game_service.create_support_ticket(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        topic=payload.topic,
+        message=payload.message,
+    )
+
+
+@router.post("/dev/reset", response_model=GameStateResponse)
+def dev_reset_endpoint(
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    if not settings.allow_dev_auth:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Dev reset is disabled when ALLOW_DEV_AUTH=false",
+        )
+    return game_service.dev_reset_user(db=db, telegram_id=tg_user.telegram_id)

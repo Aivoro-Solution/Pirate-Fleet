@@ -1,0 +1,359 @@
+from datetime import datetime, timedelta, timezone
+import sys
+from pathlib import Path
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.config.database import Base, get_db
+from src.main import app
+from src.models.entities import MapConfig, TreasuryLedger, User
+from src.services import game_service
+from src.services.economy import (
+    calc_bulk_crew_cost,
+    calc_fill_duration_hours,
+    calc_hold_capacity,
+    calc_hold_upgrade_cost,
+    calc_max_affordable_crew,
+    calc_pirate_cost,
+    round_to_25,
+)
+from src.utils.seed import seed_maps
+
+
+@pytest.fixture()
+def db_session():
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    session = Session()
+    seed_maps(session)
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def test_seed_and_round_to_25_formulas(db_session):
+    maps = db_session.query(MapConfig).order_by(MapConfig.id.asc()).all()
+    assert len(maps) == 6
+    assert round_to_25(156.25) == 150
+    assert round_to_25(162.5) == 175
+
+    # Hold capacity +25% per level, rounded to multiple of 25 (half-up)
+    assert calc_hold_capacity(125, 1) == 125
+    assert calc_hold_capacity(125, 2) == 150  # 156.25 -> 150
+    assert calc_hold_capacity(125, 3) == 200  # 187.5 -> 7.5 rounds half-up to 8 * 25 = 200
+    assert calc_hold_capacity(125, 10) == 400  # 125 * 3.25 = 406.25 -> 400
+
+    # Hold upgrade cost +50% per level, rounded to multiple of 25
+    assert calc_hold_upgrade_cost(100, 1) == 100
+    assert calc_hold_upgrade_cost(100, 2) == 150
+    assert calc_hold_upgrade_cost(100, 3) == 225
+    assert calc_hold_upgrade_cost(100, 4) == 350  # 337.5 -> 350
+
+    assert calc_pirate_cost(60, 0, 50) == 60
+    assert calc_pirate_cost(60, 25, 50) == 75
+    assert calc_bulk_crew_cost(60, 10, 10, 50) == sum(calc_pirate_cost(60, i, 50) for i in range(10, 20))
+    qty, cost = calc_max_affordable_crew(60, 10, 50, 250)
+    assert qty > 0 and cost <= 250
+    assert calc_fill_duration_hours(125, 10, 15) == 20.0
+
+
+def test_dual_balance_80_20_claim_and_treasury_ledger(db_session):
+    t0 = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
+    game_service.init_or_get_user(db_session, telegram_id=101, username="alice", now=t0)
+
+    # Deposit $10 USDT-BEP20 -> 100,000 Gold + 70/10/20 Treasury Ledger
+    dep = game_service.deposit_usdt(
+        db_session, telegram_id=101, network="USDT-BEP20", amount_usdt=10.0, now=t0
+    )
+    assert dep.gold_balance == 100_000.0
+    ledger = db_session.query(TreasuryLedger).one()
+    assert float(ledger.prize_pool_usdt) == pytest.approx(7.0)
+    assert float(ledger.referral_pool_usdt) == pytest.approx(1.0)
+    assert float(ledger.admin_margin_usdt) == pytest.approx(2.0)
+
+    # Advance 16 hours -> 100 Gold accrued (capped at 125). Claim splits 80% / 20%.
+    t1 = t0 + timedelta(hours=16)
+    claim = game_service.claim_map_loot(db_session, telegram_id=101, map_id=1, now=t1)
+    assert claim.claimed_gold == pytest.approx(100.0, abs=0.01)
+    assert claim.gold_credited == pytest.approx(80.0, abs=0.01)
+    assert claim.upgrade_gold_credited == pytest.approx(20.0, abs=0.01)
+    assert claim.upgrade_gold_balance == pytest.approx(20.0, abs=0.01)
+
+    # Upgrade hold (cost 100): spends all 20 upgrade_gold_balance first, then 80 from gold_balance
+    after_hold = game_service.upgrade_hold(db_session, telegram_id=101, map_id=1, now=t1)
+    assert after_hold.upgrade_gold_balance == 0.0
+    assert after_hold.gold_balance == pytest.approx(100_000.0, abs=0.02)
+    assert after_hold.maps[0].hold_level == 2
+    assert after_hold.maps[0].hold_capacity == 150
+
+
+def test_75_day_crew_contract_expiry_and_anti_exploit(db_session):
+    t0 = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
+    game_service.init_or_get_user(db_session, telegram_id=201, username="contract_user", now=t0)
+    game_service.deposit_usdt(db_session, telegram_id=201, network="USDT-TON", amount_usdt=1.0, now=t0)
+
+    # Hire +10 pirates on Map 1 (75-day contract), starter 10 remain permanent
+    hired = game_service.hire_crew(db_session, telegram_id=201, map_id=1, quantity=10, mode="fixed", now=t0)
+    assert hired.maps[0].crew_count == 20
+    assert hired.maps[0].active_contract_count == 1
+
+    # Upgrade hold at day 10 -> hired pirates expire only at day 75
+    t_mid = t0 + timedelta(days=10)
+    state_mid = game_service.build_game_state(
+        db_session, db_session.query(User).filter_by(telegram_id=201).one(), now=t_mid
+    )
+    assert state_mid.maps[0].crew_count == 20
+    assert state_mid.maps[0].stored_unclaimed_gold + state_mid.maps[0].pending_gold == pytest.approx(125.0)
+
+    # Past 75 days -> hired 10 expire cleanly, leaving 10 permanent starter pirates
+    t_exp = t0 + timedelta(days=75, minutes=5)
+    state_exp = game_service.build_game_state(
+        db_session, db_session.query(User).filter_by(telegram_id=201).one(), now=t_exp
+    )
+    assert state_exp.maps[0].crew_count == 10
+    assert state_exp.maps[0].active_contract_count == 0
+
+
+def test_adsgram_monetization_cooldown_and_limits(db_session):
+    t = datetime(2026, 12, 12, 2, 0, tzinfo=timezone.utc)
+    game_service.init_or_get_user(db_session, telegram_id=301, username="ad_player", now=t)
+
+    # 1. Treasure ad grants +40 upgrade_gold_balance
+    r1 = game_service.process_adsgram_reward(
+        db_session, telegram_id=301, placement="treasure", transaction_id="tx_ad_1", now=t
+    )
+    assert r1.reward_upgrade_gold == 40.0
+    assert r1.state.upgrade_gold_balance == 40.0
+
+    # 2. 2-minute cooldown enforced
+    with pytest.raises(HTTPException) as exc_cd:
+        game_service.process_adsgram_reward(
+            db_session, telegram_id=301, placement="treasure", now=t + timedelta(seconds=60)
+        )
+    assert exc_cd.value.status_code == 429
+
+    # 3. 2x Speed Boost enabled on Map 1, rejected on Map 3
+    t2 = t + timedelta(minutes=3)
+    with pytest.raises(HTTPException) as exc_map3:
+        game_service.process_adsgram_reward(
+            db_session, telegram_id=301, placement="boost", map_id=3, now=t2
+        )
+    assert exc_map3.value.status_code == 400
+
+    r_boost = game_service.process_adsgram_reward(
+        db_session, telegram_id=301, placement="boost", map_id=1, now=t2
+    )
+    assert r_boost.boost_expires_at is not None
+    assert r_boost.state.maps[0].boost_active is True
+
+    # 4. Max 8 total ads per day enforced
+    cur_t = t2
+    for i in range(6):  # already watched 2, watch 6 more = 8 total
+        cur_t += timedelta(minutes=3)
+        placement = "treasure" if i < 4 else "boost"
+        game_service.process_adsgram_reward(
+            db_session, telegram_id=301, placement=placement, map_id=1, now=cur_t
+        )
+    with pytest.raises(HTTPException) as exc_max:
+        game_service.process_adsgram_reward(
+            db_session, telegram_id=301, placement="claim", now=cur_t + timedelta(minutes=3)
+        )
+    assert exc_max.value.status_code == 429
+
+
+def test_referral_bot_filter_60d_5pct_deposit_5050_transfer_and_ip_guard(db_session):
+    t0 = datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
+    game_service.init_or_get_user(db_session, telegram_id=401, username="cap_ref", now=t0)
+
+    # Friend joins -> +50 Gold NOT paid until 3 claims completed
+    game_service.init_or_get_user(
+        db_session,
+        telegram_id=402,
+        username="friend1",
+        referral_code="ref_401",
+        signup_ip="1.2.3.4",
+        now=t0,
+    )
+    ref_user = db_session.query(User).filter_by(telegram_id=401).one()
+    assert float(ref_user.partner_balance) == 0.0
+
+    # Friend deposits $10 (100,000 Gold) -> 5% deposit commission = 5,000 Gold to partner_balance
+    game_service.deposit_usdt(
+        db_session, telegram_id=402, network="USDT-TON", amount_usdt=10.0, now=t0
+    )
+    db_session.refresh(ref_user)
+    assert float(ref_user.partner_balance) == pytest.approx(5_000.0)
+
+    # Claims 1 & 2: +50 bonus still NOT triggered; 10% claim commission IS credited
+    t_c = t0
+    for i in range(2):
+        t_c += timedelta(minutes=48)  # 5 Gold per claim
+        res = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_c)
+        assert res.referral_signup_bonus_triggered is False
+
+    # Claim 3: +50 Gold signup bonus triggers!
+    t_c += timedelta(minutes=48)
+    res3 = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_c)
+    assert res3.referral_signup_bonus_triggered is True
+    db_session.refresh(ref_user)
+    # 5000 (deposit) + 0.5 + 0.5 + 0.5 (3 claims) + 50 (signup bonus) = 5051.5
+    assert float(ref_user.partner_balance) == pytest.approx(5_051.5, abs=0.05)
+
+    # 61 days later -> 10% claim commission expired (> 60 days)
+    t_day61 = t0 + timedelta(days=61)
+    res_late = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_day61)
+    assert res_late.partner_commission_credited == 0.0
+
+    # 50/50 Partner Balance Transfer
+    transferred = game_service.transfer_partner_balance(db_session, telegram_id=401, now=t_day61)
+    assert transferred.partner_balance == 0.0
+    assert transferred.gold_balance == pytest.approx(2_525.75, abs=0.05)
+    assert transferred.upgrade_gold_balance == pytest.approx(2_525.75, abs=0.05)
+
+    # IP Abuse Guard: 4th account from same IP 1.2.3.4 under referrer 401 is flagged
+    game_service.init_or_get_user(db_session, telegram_id=403, username="f2", referral_code="ref_401", signup_ip="1.2.3.4", now=t0)
+    game_service.init_or_get_user(db_session, telegram_id=404, username="f3", referral_code="ref_401", signup_ip="1.2.3.4", now=t0)
+    game_service.init_or_get_user(db_session, telegram_id=405, username="f4", referral_code="ref_401", signup_ip="1.2.3.4", now=t0)
+    f3 = db_session.query(User).filter_by(telegram_id=404).one()
+    f4 = db_session.query(User).filter_by(telegram_id=405).one()
+    assert f3.referral_flagged is False
+    assert f4.referral_flagged is True
+
+
+def test_fastapi_http_endpoints_and_withdrawal_protection():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    seed_db = Session()
+    seed_maps(seed_db)
+    seed_db.close()
+
+    def override_get_db():
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    client = TestClient(app)
+    headers = {"X-Telegram-User-Id": "7701", "X-Telegram-Username": "cap_jack"}
+    try:
+        r_init = client.post("/api/auth/init", json={}, headers=headers)
+        assert r_init.status_code == 200
+        assert r_init.json()["referral_link"] == "https://t.me/piratefleetx_bot?startapp=ref_7701"
+
+        # AdsGram reward callback
+        r_ad = client.get("/api/ads/reward?userid=7701&placement=treasure", headers=headers)
+        assert r_ad.status_code == 200
+        assert r_ad.json()["state"]["upgrade_gold_balance"] == 40.0
+
+        # Deposit $10 USDT-BEP20 -> 100,000 Gold
+        r_dep = client.post(
+            "/api/wallet/deposit",
+            json={"network": "USDT-BEP20", "amount_usdt": 10.0},
+            headers=headers,
+        )
+        assert r_dep.status_code == 200
+        assert r_dep.json()["gold_balance"] == 100_000.0
+
+        # Withdraw $1 (50,000 Gold) on USDT-BEP20 -> succeeds; second within 24h -> 429
+        r_w1 = client.post(
+            "/api/wallet/withdraw",
+            json={"network": "USDT-BEP20", "address": "0xPirateWallet1234", "amount_gold": 50_000},
+            headers=headers,
+        )
+        assert r_w1.status_code == 200
+        assert r_w1.json()["withdraw_cooldown_remaining_seconds"] > 0
+
+        r_w2 = client.post(
+            "/api/wallet/withdraw",
+            json={"network": "USDT-TON", "address": "UQB8xPirateWallet", "amount_gold": 50_000},
+            headers=headers,
+        )
+        assert r_w2.status_code == 429
+
+        # Leaderboard endpoint
+        r_lb = client.get("/api/leaderboard", headers=headers)
+        assert r_lb.status_code == 200
+        lb_body = r_lb.json()
+        assert lb_body["current_user_rank"] == 1
+        assert lb_body["entries"][0]["username"] == "cap_jack"
+
+        # Daily streak check-in + duplicate protection
+        r_streak1 = client.post("/api/streak/claim", headers=headers)
+        assert r_streak1.status_code == 200
+        assert r_streak1.json()["daily_streak"] == 2
+        assert r_streak1.json()["upgrade_gold_balance"] == 65.0  # 40 ad + 25 streak
+
+        r_streak_dup = client.post("/api/streak/claim", headers=headers)
+        assert r_streak_dup.status_code == 400
+
+        # Unlock Map 2 (15,000 G) -> completes q_map2 -> claim +1,500 GOLD
+        r_unlock2 = client.post("/api/maps/2/unlock", headers=headers)
+        assert r_unlock2.status_code == 200
+        q_map2 = next(q for q in r_unlock2.json()["quests"] if q["id"] == "q_map2")
+        assert q_map2["progress"] == 1 and q_map2["claimed"] is False
+
+        r_qclaim = client.post("/api/quests/q_map2/claim", headers=headers)
+        assert r_qclaim.status_code == 200
+        q_map2_after = next(q for q in r_qclaim.json()["quests"] if q["id"] == "q_map2")
+        assert q_map2_after["claimed"] is True
+        assert r_qclaim.json()["gold_balance"] == pytest.approx(36_565.0, abs=0.1)
+
+        # Support ticket creation
+        r_ticket = client.post(
+            "/api/support/tickets",
+            json={"topic": "Deposit / Withdraw", "message": "Need help verifying my TON transfer"},
+            headers=headers,
+        )
+        assert r_ticket.status_code == 200
+        assert r_ticket.json()["ticket_code"].startswith("PF-")
+        assert r_ticket.json()["status"] == "OPEN"
+
+        # Initialize second user for S2S AdsGram test (avoids 2m cooldown from 7701's ad above)
+        r_init2 = client.post(
+            "/api/auth/init",
+            json={},
+            headers={"X-Telegram-User-Id": "7702", "X-Telegram-Username": "s2s_pirate"},
+        )
+        assert r_init2.status_code == 200
+
+        # Cannot spoof another userid when adsgram_secret is not configured
+        r_spoof = client.get("/api/ads/reward?userid=7702&placement=treasure", headers=headers)
+        assert r_spoof.status_code == 403
+
+        # AdsGram S2S callback works without Telegram headers when adsgram_secret + userid match
+        from src.config.settings import settings
+
+        old_secret = settings.adsgram_secret
+        old_dev_auth = settings.allow_dev_auth
+        try:
+            settings.adsgram_secret = "s2s_secret_123"
+            settings.allow_dev_auth = False
+
+            r_bad_secret = client.get("/api/ads/reward?userid=7702&placement=claim&secret=wrong")
+            assert r_bad_secret.status_code == 403
+
+            r_s2s = client.get(
+                "/api/ads/reward?userid=7702&placement=claim&transaction_id=s2s_tx_1&secret=s2s_secret_123"
+            )
+            assert r_s2s.status_code == 200
+            assert r_s2s.json()["ad_claim_credits"] == 1
+        finally:
+            settings.adsgram_secret = old_secret
+            settings.allow_dev_auth = old_dev_auth
+    finally:
+        app.dependency_overrides.clear()

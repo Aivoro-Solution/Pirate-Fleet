@@ -1,0 +1,237 @@
+import { Anchor, CheckCircle2, Coins, Compass, Flame, Tv, Users, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { HarborConfig, QuestItem } from '../../types/game';
+import {
+  BOOST_ELIGIBLE_MAP_IDS,
+  MAX_BOOST_ADS_PER_DAY,
+  MAX_TOTAL_ADS_PER_DAY,
+  MAX_TREASURE_ADS_PER_DAY,
+  TREASURE_AD_REWARD_GOLD,
+  formatCooldownHMS,
+} from '../../utils/economy';
+
+interface QuestsTabProps {
+  activeHarbor: HarborConfig;
+  isCurrentHarborUnlocked: boolean;
+  quests: QuestItem[];
+  dailyStreak: number;
+  dailyStreakClaimedToday: boolean;
+  dailyAdCount: number;
+  dailyTreasureAdCount: number;
+  dailyBoostAdCount: number;
+  adCooldownSeconds: number;
+  isBoostActiveOnActiveMap: boolean;
+  boostRemainingSeconds: number;
+  onClaimQuest: (questId: string) => void;
+  onClaimDailyStreak: () => Promise<boolean> | boolean;
+  onWatchAd: (
+    placement: 'treasure' | 'boost',
+    mapId?: number
+  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+}
+
+const ICONS = {
+  anchor: Anchor,
+  coins: Coins,
+  compass: Compass,
+  users: Users,
+};
+
+export function QuestsTab({
+  activeHarbor,
+  isCurrentHarborUnlocked,
+  quests,
+  dailyStreak,
+  dailyStreakClaimedToday,
+  dailyAdCount,
+  dailyTreasureAdCount,
+  dailyBoostAdCount,
+  adCooldownSeconds,
+  isBoostActiveOnActiveMap,
+  boostRemainingSeconds,
+  onClaimQuest,
+  onClaimDailyStreak,
+  onWatchAd,
+}: QuestsTabProps) {
+  const [adFeedback, setAdFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+  const boostEligible = BOOST_ELIGIBLE_MAP_IDS.includes(activeHarbor.id) && isCurrentHarborUnlocked;
+  const maxAdsReached = dailyAdCount >= MAX_TOTAL_ADS_PER_DAY;
+  const onCooldown = adCooldownSeconds > 0;
+
+  const handleWatch = async (placement: 'treasure' | 'boost') => {
+    const res = await onWatchAd(placement, activeHarbor.id);
+    if (res.ok) {
+      setAdFeedback({
+        text:
+          placement === 'treasure'
+            ? `+${TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`
+            : `2x Mining Boost active on ${activeHarbor.name} for 1h!`,
+      });
+    } else {
+      setAdFeedback({ text: res.error ?? 'Ad unavailable', isError: true });
+    }
+    window.setTimeout(() => setAdFeedback(null), 2600);
+  };
+
+  const sortedQuests = [...quests].sort((a, b) => {
+    const aReady = !a.claimed && a.progress >= a.target ? 0 : a.claimed ? 2 : 1;
+    const bReady = !b.claimed && b.progress >= b.target ? 0 : b.claimed ? 2 : 1;
+    return aReady - bReady;
+  });
+
+  return (
+    <div className="space-y-2 max-h-[310px] overflow-y-auto pirate-scroll pr-1">
+      {/* Daily Streak Card */}
+      <div className="wood-plank flex items-center justify-between gap-2 rounded-xl p-2.5">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-950/60 text-orange-300">
+            <Flame className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <p className="font-display text-xs text-amber-100 text-outline-dark">
+              DAILY STREAK • DAY {dailyStreak}
+            </p>
+            <p className="text-[10px] font-bold text-amber-200/85">
+              Bonus +{Math.min(100, dailyStreak * 15 + 10)} Upgrade Gold
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={dailyStreakClaimedToday}
+          onClick={onClaimDailyStreak}
+          className="rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 px-2.5 py-1.5 font-display text-[11px] text-amber-950 shadow active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+        >
+          {dailyStreakClaimedToday ? 'CLAIMED' : 'CHECK IN'}
+        </button>
+      </div>
+
+      {/* AdsGram Daily Treasure & 2x Speed Booster */}
+      <div className="wood-plank-dark rounded-xl p-2.5 space-y-2">
+        <div className="flex items-center justify-between text-[10px] font-extrabold text-cyan-200">
+          <span className="flex items-center gap-1">
+            <Tv className="h-3.5 w-3.5" />
+            ADSGRAM REWARDS ({dailyAdCount}/{MAX_TOTAL_ADS_PER_DAY} TODAY)
+          </span>
+          <span>{onCooldown ? `Cooldown ${adCooldownSeconds}s` : '2m cooldown'}</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {/* Treasure Ad */}
+          <button
+            type="button"
+            disabled={
+              maxAdsReached ||
+              onCooldown ||
+              dailyTreasureAdCount >= MAX_TREASURE_ADS_PER_DAY
+            }
+            onClick={() => handleWatch('treasure')}
+            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <span className="font-display text-[11px] text-amber-950">
+              TREASURE AD ({dailyTreasureAdCount}/{MAX_TREASURE_ADS_PER_DAY})
+            </span>
+            <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
+              +{TREASURE_AD_REWARD_GOLD} Upgrade Gold
+            </span>
+          </button>
+
+          {/* 2x Speed Boost Ad (Maps 1 & 2 only) */}
+          <button
+            type="button"
+            disabled={
+              !boostEligible ||
+              maxAdsReached ||
+              onCooldown ||
+              dailyBoostAdCount >= MAX_BOOST_ADS_PER_DAY
+            }
+            onClick={() => handleWatch('boost')}
+            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
+              <Zap className="h-3 w-3 text-amber-700" />
+              2X BOOST ({dailyBoostAdCount}/{MAX_BOOST_ADS_PER_DAY})
+            </span>
+            <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
+              {isBoostActiveOnActiveMap
+                ? `Active ${formatCooldownHMS(boostRemainingSeconds)}`
+                : BOOST_ELIGIBLE_MAP_IDS.includes(activeHarbor.id)
+                  ? '1h • Maps 1 & 2'
+                  : 'Maps 1 & 2 only'}
+            </span>
+          </button>
+        </div>
+
+        {adFeedback && (
+          <p
+            className={`text-center text-[10px] font-extrabold ${
+              adFeedback.isError ? 'text-rose-300' : 'text-emerald-300'
+            }`}
+          >
+            {adFeedback.text}
+          </p>
+        )}
+      </div>
+
+      {/* Milestone Quests */}
+      {sortedQuests.map((quest) => {
+        const Icon = ICONS[quest.icon];
+        const ratio = Math.min(1, quest.progress / quest.target);
+        const isComplete = quest.progress >= quest.target;
+        const isMainGold = quest.rewardType === 'gold';
+
+        return (
+          <div
+            key={quest.id}
+            className="scroll-badge flex items-center justify-between gap-2.5 rounded-xl p-2 text-amber-950"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg wood-plank text-amber-200">
+                <Icon className="h-4 w-4" />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-xs text-amber-950">{quest.title}</p>
+                <p className="truncate text-[10px] font-bold text-amber-900/80">
+                  {quest.description}
+                </p>
+
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-amber-950/20">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
+                      style={{ width: `${Math.round(ratio * 100)}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-extrabold text-amber-900 tabular-nums">
+                    {Math.min(quest.progress, quest.target)}/{quest.target}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {quest.claimed ? (
+              <span className="flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700/15 px-2 py-1 text-[10px] font-extrabold text-emerald-800">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                CLAIMED
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={!isComplete}
+                onClick={() => onClaimQuest(quest.id)}
+                className={`shrink-0 rounded-lg px-2.5 py-1.5 font-display text-[10px] shadow border active:scale-95 transition-transform disabled:opacity-45 cursor-pointer ${
+                  isMainGold
+                    ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-amber-950 border-amber-700/40'
+                    : 'bg-gradient-to-b from-cyan-300 to-sky-500 text-slate-950 border-sky-700/40'
+                }`}
+              >
+                +{quest.rewardGold.toLocaleString()} {isMainGold ? 'GOLD' : 'UPG'}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
