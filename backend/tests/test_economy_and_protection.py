@@ -394,3 +394,49 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
         address="0x1234567890abcdef", amount_gold=50_000,
     )
     assert state.transactions[0].tx_type == "withdraw"
+
+
+def test_heleket_webhook_signature_credit_and_duplicate(db_session, monkeypatch):
+    from src.config.settings import settings
+    from src.services import heleket
+
+    monkeypatch.setattr(settings, "heleket_merchant_id", "test-merchant")
+    monkeypatch.setattr(settings, "heleket_payment_api_key", "test-payment-key")
+    # Avoid real Telegram notification in tests.
+    monkeypatch.setattr(game_service, "_notify_admin", lambda text: None)
+
+    game_service.init_or_get_user(db_session, telegram_id=515151, username="heleket_test")
+    payload = {
+        "type": "wallet",
+        "uuid": "test-uuid-1",
+        "order_id": "pf_515151_USDT_BEP20",
+        "amount": "5.00000000",
+        "payment_amount": "5.00000000",
+        "payment_amount_usd": "5.00",
+        "currency": "USDT",
+        "network": "BSC",
+        "status": "paid",
+        "txid": "test-tx-1",
+    }
+    payload["sign"] = heleket.sign_payload(payload, "test-payment-key")
+    assert heleket.verify_webhook_signature(payload) is True
+
+    bad = dict(payload, sign="0" * 32)
+    assert heleket.verify_webhook_signature(bad) is False
+
+    result = heleket.handle_webhook(db_session, payload)
+    assert result == {"status": "credited"}
+    user = db_session.query(User).filter_by(telegram_id=515151).one()
+    assert float(user.gold_balance) == 50_000.0
+
+    # Duplicate delivery must not credit twice.
+    result = heleket.handle_webhook(db_session, payload)
+    assert result == {"status": "duplicate"}
+    db_session.refresh(user)
+    assert float(user.gold_balance) == 50_000.0
+
+    # Below-minimum and unpaid webhooks are ignored.
+    small = dict(payload, uuid="test-uuid-2", txid="test-tx-2", payment_amount_usd="0.50")
+    assert heleket.handle_webhook(db_session, small) == {"status": "ignored"}
+    unpaid = dict(payload, uuid="test-uuid-3", txid="test-tx-3", status="process")
+    assert heleket.handle_webhook(db_session, unpaid) == {"status": "ignored"}
