@@ -1,5 +1,7 @@
-import { ArrowDownLeft, ArrowUpRight, Check, Clock, Copy, ShieldAlert } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Clock, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
+import { TonConnectButton, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
+import { buildUsdtTransferPayload, getSenderJettonWallet } from '../../services/ton';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
 import { formatCooldownHMS, MIN_DEPOSIT_FOR_WITHDRAW_USDT, MIN_DEPOSIT_USDT } from '../../utils/economy';
@@ -17,12 +19,9 @@ interface WalletTabProps {
     amountUsdt: number,
     address?: string
   ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  telegramId: number;
+  onVerifyTonDeposit: (amountUsdt: number) => Promise<{ ok: boolean; error?: string }>;
 }
-
-const DEPOSIT_ADDRESSES: Record<WalletNetwork, string> = {
-  'USDT-TON': 'UQB8xPirateFleet92kLmN4vT8wQz771sK',
-  'USDT-BEP20': '0x7aF9PirateFleet882cB419e9041a8B20E',
-};
 
 export function WalletTab({
   goldBalance,
@@ -32,31 +31,71 @@ export function WalletTab({
   transactions,
   treasuryLedger,
   onSubmitTx,
+  telegramId,
+  onVerifyTonDeposit,
 }: WalletTabProps) {
+  const [tonConnectUI] = useTonConnectUI();
+  const tonAddress = useTonAddress();
+  const [depositBusy, setDepositBusy] = useState(false);
   const [mode, setMode] = useState<'deposit' | 'withdraw'>('deposit');
-  const [network, setNetwork] = useState<WalletNetwork>('USDT-BEP20');
+  const [network, setNetwork] = useState<WalletNetwork>('USDT-TON');
   const [amount, setAmount] = useState('1.5');
   const [withdrawAddr, setWithdrawAddr] = useState('');
-  const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [showDepositPopup, setShowDepositPopup] = useState(false);
 
   const usdtEstimate = (goldBalance / WITHDRAW_GOLD_PER_USDT).toFixed(2);
-  const depositAddress = DEPOSIT_ADDRESSES[network];
   const parsedAmount = Number(amount) || 0;
   const withdrawGoldCost = Math.round(parsedAmount * WITHDRAW_GOLD_PER_USDT);
   const isCooldownActive = withdrawCooldownSeconds > 0;
   const latestTreasury = treasuryLedger[0];
 
-  const handleCopyAddress = async () => {
-    try {
-      await navigator.clipboard.writeText(depositAddress);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+  const handleTonDeposit = async () => {
+    if (!tonAddress) {
+      setFeedback({ text: 'Pehle TON wallet connect karo', isError: true });
+      return;
     }
+    if (!Number.isFinite(parsedAmount) || parsedAmount < MIN_DEPOSIT_USDT) {
+      setFeedback({ text: 'Minimum deposit is $1.00 USDT', isError: true });
+      return;
+    }
+    setDepositBusy(true);
+    setFeedback({ text: 'Wallet me payment confirm karo...' });
+    try {
+      const jettonWallet = await getSenderJettonWallet(tonAddress);
+      await tonConnectUI.sendTransaction({
+        validUntil: Math.floor(Date.now() / 1000) + 600,
+        messages: [
+          {
+            address: jettonWallet,
+            amount: '60000000',
+            payload: buildUsdtTransferPayload(parsedAmount, telegramId, tonAddress),
+          },
+        ],
+      });
+      setFeedback({ text: 'Payment bhej diya, blockchain par verify ho raha hai...' });
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const res = await onVerifyTonDeposit(parsedAmount);
+        if (res.ok) {
+          setFeedback({
+            text: `Deposited $${parsedAmount} (${(parsedAmount * DEPOSIT_GOLD_PER_USDT).toLocaleString()} G)`,
+          });
+          setDepositBusy(false);
+          return;
+        }
+        await new Promise((r) => window.setTimeout(r, 5000));
+      }
+      setFeedback({
+        text: 'Deposit abhi verify nahi hua. 1 minute baad phir DEPOSIT dabakar check karo, paisa safe hai.',
+        isError: true,
+      });
+    } catch (err) {
+      setFeedback({
+        text: err instanceof Error ? err.message : 'Payment cancel / fail ho gaya',
+        isError: true,
+      });
+    }
+    setDepositBusy(false);
   };
 
   const handleSubmit = async () => {
@@ -165,18 +204,8 @@ export function WalletTab({
 
         {mode === 'deposit' ? (
           <>
-            <div className="flex items-center gap-1.5 rounded-lg bg-amber-950/10 px-2 py-1.5 border border-amber-800/30">
-              <span className="truncate font-mono text-[10px] font-bold text-amber-950 flex-1">
-                {depositAddress}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyAddress}
-                className="flex shrink-0 items-center gap-1 rounded-md bg-amber-800 px-2 py-1 text-[10px] font-bold text-amber-50 active:scale-95 cursor-pointer"
-              >
-                {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copied ? 'COPIED' : 'COPY'}
-              </button>
+            <div className="flex items-center justify-center">
+              <TonConnectButton />
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -190,12 +219,20 @@ export function WalletTab({
               />
               <button
                 type="button"
-                onClick={handleSubmit}
-                className="flex-1 rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-600 py-1.5 font-display text-xs text-white text-outline-dark shadow active:scale-95 cursor-pointer"
+                disabled={depositBusy || !tonAddress}
+                onClick={handleTonDeposit}
+                className="flex-1 rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-600 py-1.5 font-display text-xs text-white text-outline-dark shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                DEPOSIT USDT
+                {depositBusy
+                  ? 'PROCESSING...'
+                  : tonAddress
+                    ? `DEPOSIT $${parsedAmount || 0} USDT (TON)`
+                    : 'WALLET CONNECT KARO'}
               </button>
             </div>
+            <p className="text-[9px] font-extrabold text-amber-900/75 text-center">
+              USDT (TON network) se deposit hoga, blockchain verify ke baad Gold milega.
+            </p>
             {latestTreasury && (
               <p className="text-[9px] font-extrabold text-amber-900/75 text-center">
                 Treasury Split (70/10/20): ${latestTreasury.prizePoolUsdt.toFixed(2)} Prize • $
