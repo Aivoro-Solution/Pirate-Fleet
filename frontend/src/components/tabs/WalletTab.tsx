@@ -39,6 +39,7 @@ export function WalletTab({
   const [withdrawAddr, setWithdrawAddr] = useState('');
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [showDepositPopup, setShowDepositPopup] = useState(false);
 
   const usdtEstimate = (goldBalance / WITHDRAW_GOLD_PER_USDT).toFixed(2);
   const depositAddress = DEPOSIT_ADDRESSES[network];
@@ -70,11 +71,7 @@ export function WalletTab({
       return;
     }
     if (mode === 'withdraw' && totalDepositedUsdt < MIN_DEPOSIT_FOR_WITHDRAW_USDT) {
-      setFeedback({
-        text: `Withdrawal ke liye pehle $${MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit karo (abhi $${totalDepositedUsdt.toFixed(2)})`,
-        isError: true,
-      });
-      window.setTimeout(() => setFeedback(null), 3200);
+      setShowDepositPopup(true);
       return;
     }
     if (mode === 'withdraw' && withdrawAddr.trim().length < 6) {
@@ -105,11 +102,6 @@ export function WalletTab({
           <ShieldAlert className="h-3.5 w-3.5 text-amber-300 shrink-0" />
           <span className="font-display text-[11px] text-amber-100 text-outline-dark">
             Daily Limit: ${dailyWithdrawLimitUsd} USDT
-          </span>
-          <span className="block text-[9px] font-bold text-amber-200/80">
-            {totalDepositedUsdt >= MIN_DEPOSIT_FOR_WITHDRAW_USDT
-              ? 'Withdrawal unlocked ✓'
-              : `Withdrawal ke liye $${MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit chahiye ($${totalDepositedUsdt.toFixed(2)}/$${MIN_DEPOSIT_FOR_WITHDRAW_USDT})`}
           </span>
         </div>
         <span className="flex items-center gap-1 text-[10px] font-extrabold text-cyan-200 tabular-nums">
@@ -280,6 +272,44 @@ export function WalletTab({
           </div>
         ))}
       </div>
+
+      {showDepositPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
+          <div className="wood-plank w-full max-w-[300px] rounded-2xl p-4 text-center space-y-3">
+            <ShieldAlert className="mx-auto h-8 w-8 text-amber-300" />
+            <p className="font-display text-sm text-amber-100 text-outline-dark">
+              WITHDRAWAL LOCKED
+            </p>
+            <p className="text-[11px] font-bold text-amber-100/90">
+              Withdrawal unlock karne ke liye pehle kam se kam $
+              {MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit karo.
+            </p>
+            <p className="text-[11px] font-extrabold text-cyan-200 tabular-nums">
+              Abhi tak deposit: ${totalDepositedUsdt.toFixed(2)} / $
+              {MIN_DEPOSIT_FOR_WITHDRAW_USDT}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDepositPopup(false)}
+                className="rounded-lg bg-amber-950/60 py-2 font-display text-[11px] text-amber-100 active:scale-95 cursor-pointer"
+              >
+                BAND KARO
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDepositPopup(false);
+                  setMode('deposit');
+                }}
+                className="rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-600 py-2 font-display text-[11px] text-white text-outline-dark shadow active:scale-95 cursor-pointer"
+              >
+                DEPOSIT KARO
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
