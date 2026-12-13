@@ -805,7 +805,7 @@ export function usePirateGame(initialStartParam?: string) {
 
       const adShown = await showAdsgramAd();
       if (!adShown) {
-        return { ok: false, error: 'Ad load nahi hua, thodi der baad phir try karo' };
+        return { ok: false, error: 'Ad failed to load, please try again in a moment' };
       }
 
       if (backendConnectedRef.current) {
@@ -1225,7 +1225,7 @@ export function usePirateGame(initialStartParam?: string) {
       if (type === 'deposit') {
         return {
           ok: false,
-          error: 'Deposit TON Connect se karo — wallet connect karke USDT bhejo.',
+          error: 'Deposit via TON Connect — connect your wallet and send USDT.',
         };
       }
 
@@ -1303,7 +1303,7 @@ export function usePirateGame(initialStartParam?: string) {
   const verifyTonDeposit = useCallback(
     async (amountUsdt: number): Promise<{ ok: boolean; error?: string }> => {
       if (!backendConnectedRef.current) {
-        return { ok: false, error: 'Server se connect nahi hai, game dobara kholo.' };
+        return { ok: false, error: 'Not connected to server, please reopen the game.' };
       }
       try {
         const apiState = await verifyTonDepositApi(amountUsdt);
@@ -1313,7 +1313,7 @@ export function usePirateGame(initialStartParam?: string) {
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof ApiError ? err.message : 'Deposit verify nahi hua',
+          error: err instanceof ApiError ? err.message : 'Deposit could not be verified',
         };
       }
     },
