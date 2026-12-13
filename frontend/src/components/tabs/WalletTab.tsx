@@ -2,10 +2,11 @@ import { ArrowDownLeft, ArrowUpRight, Check, Clock, Copy, ShieldAlert } from 'lu
 import { useState } from 'react';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
-import { formatCooldownHMS, MIN_DEPOSIT_USDT } from '../../utils/economy';
+import { formatCooldownHMS, MIN_DEPOSIT_FOR_WITHDRAW_USDT, MIN_DEPOSIT_USDT } from '../../utils/economy';
 
 interface WalletTabProps {
   goldBalance: number;
+  totalDepositedUsdt: number;
   dailyWithdrawLimitUsd: number;
   withdrawCooldownSeconds: number;
   transactions: WalletTx[];
@@ -25,6 +26,7 @@ const DEPOSIT_ADDRESSES: Record<WalletNetwork, string> = {
 
 export function WalletTab({
   goldBalance,
+  totalDepositedUsdt,
   dailyWithdrawLimitUsd,
   withdrawCooldownSeconds,
   transactions,
@@ -67,6 +69,14 @@ export function WalletTab({
       window.setTimeout(() => setFeedback(null), 2400);
       return;
     }
+    if (mode === 'withdraw' && totalDepositedUsdt < MIN_DEPOSIT_FOR_WITHDRAW_USDT) {
+      setFeedback({
+        text: `Withdrawal ke liye pehle $${MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit karo (abhi $${totalDepositedUsdt.toFixed(2)})`,
+        isError: true,
+      });
+      window.setTimeout(() => setFeedback(null), 3200);
+      return;
+    }
     if (mode === 'withdraw' && withdrawAddr.trim().length < 6) {
       setFeedback({ text: `Enter a valid ${network} wallet address`, isError: true });
       window.setTimeout(() => setFeedback(null), 2400);
@@ -95,6 +105,11 @@ export function WalletTab({
           <ShieldAlert className="h-3.5 w-3.5 text-amber-300 shrink-0" />
           <span className="font-display text-[11px] text-amber-100 text-outline-dark">
             Daily Limit: ${dailyWithdrawLimitUsd} USDT
+          </span>
+          <span className="block text-[9px] font-bold text-amber-200/80">
+            {totalDepositedUsdt >= MIN_DEPOSIT_FOR_WITHDRAW_USDT
+              ? 'Withdrawal unlocked ✓'
+              : `Withdrawal ke liye $${MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit chahiye ($${totalDepositedUsdt.toFixed(2)}/$${MIN_DEPOSIT_FOR_WITHDRAW_USDT})`}
           </span>
         </div>
         <span className="flex items-center gap-1 text-[10px] font-extrabold text-cyan-200 tabular-nums">
