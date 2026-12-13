@@ -22,7 +22,7 @@ export function CrewTab({
   onClaimPartnerBonus,
 }: CrewTabProps) {
   const [copied, setCopied] = useState(false);
-  const referralLink = `https://t.me/piratefleetx_bot?startapp=ref_${userId}`;
+  const referralLink = `https://t.me/piratefleetx_bot?start=ref_${userId}`;
 
   const handleCopy = async () => {
     try {
