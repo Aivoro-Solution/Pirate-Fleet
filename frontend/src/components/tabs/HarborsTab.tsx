@@ -82,6 +82,8 @@ export function HarborsTab({
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <img
               src={harbor.shipImg}
+              loading="lazy"
+              decoding="async"
               alt={harbor.shipName}
               className="h-10 w-10 shrink-0 rounded-lg bg-sky-900/20 p-1 object-contain border border-amber-800/40"
               draggable={false}
