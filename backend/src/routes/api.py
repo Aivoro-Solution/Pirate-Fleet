@@ -1,4 +1,7 @@
 import hmac
+import re
+
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
@@ -45,6 +48,48 @@ def auth_init(
         signup_ip=_extract_client_ip(request),
     )
 
+
+
+GAME_WEB_APP_URL = "https://pirate-fleet-e16.pages.dev/"
+
+
+@router.post("/telegram/webhook")
+async def telegram_webhook(request: Request) -> dict[str, bool]:
+    """Handle bot updates: /start [ref_<telegram_id>] replies with a Play button.
+
+    Referral links use t.me/<bot>?start=ref_<id> because startapp deep links
+    only work when a Main Mini App is configured in BotFather. The Play
+    button carries the referral code into the web app as ?startapp=ref_<id>,
+    which the frontend forwards to /api/auth/init.
+    """
+    if settings.telegram_webhook_secret:
+        received = request.headers.get("x-telegram-bot-api-secret-token", "")
+        if not hmac.compare_digest(received, settings.telegram_webhook_secret):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook secret")
+
+    update = await request.json()
+    message = update.get("message") or {}
+    chat_id = (message.get("chat") or {}).get("id")
+    text = (message.get("text") or "").strip()
+    if not chat_id or not text.startswith("/start"):
+        return {"ok": True}
+
+    match = re.search(r"ref_\d+", text)
+    game_url = GAME_WEB_APP_URL + (f"?startapp={match.group(0)}" if match else "")
+    payload = {
+        "chat_id": chat_id,
+        "text": "Ahoy, Captain! 🏴‍☠️ Pirate Fleet me swagat hai. Neeche Play dabao aur apna fleet banao!",
+        "reply_markup": {
+            "inline_keyboard": [[{"text": "🎮 Play Pirate Fleet", "web_app": {"url": game_url}}]]
+        },
+    }
+    if settings.telegram_bot_token:
+        async with httpx.AsyncClient(timeout=15) as client:
+            await client.post(
+                f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
+                json=payload,
+            )
+    return {"ok": True}
 
 @router.get("/state", response_model=GameStateResponse)
 def get_state(
