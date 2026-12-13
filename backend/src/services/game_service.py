@@ -73,7 +73,7 @@ from src.services.economy import (
     to_usdt_decimal,
 )
 
-BOT_DEEP_LINK_BASE = "https://t.me/piratefleetx_bot?startapp=ref_"
+BOT_DEEP_LINK_BASE = "https://t.me/piratefleetx_bot?start=ref_"
 
 QUEST_CATALOG: list[dict] = [
     {
