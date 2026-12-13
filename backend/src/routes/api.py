@@ -79,7 +79,7 @@ async def telegram_webhook(request: Request) -> dict[str, bool]:
     game_url = GAME_WEB_APP_URL + (f"?startapp={match.group(0)}" if match else "")
     payload = {
         "chat_id": chat_id,
-        "text": "Ahoy, Captain! 🏴‍☠️ Pirate Fleet me swagat hai. Neeche Play dabao aur apna fleet banao!",
+        "text": "Ahoy, Captain! 🏴‍☠️ Welcome to Pirate Fleet. Tap Play below and build your fleet!",
         "reply_markup": {
             "inline_keyboard": [[{"text": "🎮 Play Pirate Fleet", "web_app": {"url": game_url}}]]
         },
@@ -217,7 +217,7 @@ def wallet_deposit(
 ) -> GameStateResponse:
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Direct deposit band hai. TON Connect se USDT bhejo, phir verify karo.",
+        detail="Direct deposit is disabled. Send USDT via TON Connect, then verify.",
     )
 
 
