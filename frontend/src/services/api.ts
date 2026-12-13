@@ -253,10 +253,10 @@ export const triggerAdsgramRewardApi = (
   return apiRequest<ApiAdRewardResponse>(`/api/ads/reward?${params.toString()}`);
 };
 
-export const depositUsdtApi = (network: WalletNetwork, amountUsdt: number) =>
-  apiRequest<ApiGameState>('/api/wallet/deposit', {
+export const verifyTonDepositApi = (amountUsdt: number) =>
+  apiRequest<ApiGameState>('/api/wallet/deposit/ton/verify', {
     method: 'POST',
-    body: JSON.stringify({ network, amount_usdt: amountUsdt }),
+    body: JSON.stringify({ amount_usdt: amountUsdt }),
   });
 
 export const withdrawUsdtApi = (network: WalletNetwork, address: string, amountGold: number) =>
