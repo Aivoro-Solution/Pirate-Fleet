@@ -23,6 +23,7 @@ import {
   withdrawUsdtApi,
 } from '../services/api';
 import { triggerHaptic } from '../services/telegram';
+import { showAdsgramAd } from '../services/adsgram';
 import {
   CrewContractItem,
   GameState,
@@ -804,6 +805,11 @@ export function usePirateGame(initialStartParam?: string) {
         if (!current.unlockedHarborIds.includes(boostMapId)) {
           return { ok: false, error: 'Unlock this harbor first' };
         }
+      }
+
+      const adShown = await showAdsgramAd();
+      if (!adShown) {
+        return { ok: false, error: 'Ad load nahi hua, thodi der baad phir try karo' };
       }
 
       if (backendConnectedRef.current) {
