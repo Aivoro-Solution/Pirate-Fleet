@@ -51,7 +51,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
     tabs: { harbors: 'Harbors', quests: 'Quests', wallet: 'Wallet', crew: 'Crew' },
     tabTitles: {
       harbors: 'HARBORS & UPGRADES',
-      quests: 'QUESTS & ADSGRAM',
+      quests: 'QUESTS & REWARDS',
       wallet: 'TREASURY WALLET',
       crew: 'CREW & REFERRALS',
     },
@@ -84,7 +84,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
     tabs: { harbors: 'बंदरगाह', quests: 'मिशन', wallet: 'वॉलेट', crew: 'क्रू' },
     tabTitles: {
       harbors: 'बंदरगाह और अपग्रेड',
-      quests: 'मिशन और ADSGRAM',
+      quests: 'मिशन और रिवॉर्ड',
       wallet: 'खजाना वॉलेट',
       crew: 'क्रू और रेफरल',
     },
@@ -117,7 +117,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
     tabs: { harbors: 'Гавани', quests: 'Квесты', wallet: 'Кошелёк', crew: 'Экипаж' },
     tabTitles: {
       harbors: 'ГАВАНИ И УЛУЧШЕНИЯ',
-      quests: 'КВЕСТЫ И ADSGRAM',
+      quests: 'КВЕСТЫ И НАГРАДЫ',
       wallet: 'КАЗНА И КОШЕЛЁК',
       crew: 'ЭКИПАЖ И РЕФЕРАЛЫ',
     },
@@ -150,7 +150,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
     tabs: { harbors: 'Puertos', quests: 'Misiones', wallet: 'Cartera', crew: 'Crew' },
     tabTitles: {
       harbors: 'PUERTOS Y MEJORAS',
-      quests: 'MISIONES Y ADSGRAM',
+      quests: 'MISIONES Y RECOMPENSAS',
       wallet: 'CARTERA DEL TESORO',
       crew: 'TRIPULACIÓN Y REFERIDOS',
     },
