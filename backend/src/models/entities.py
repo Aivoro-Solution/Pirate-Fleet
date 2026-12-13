@@ -194,3 +194,21 @@ class SupportTicket(Base):
     message: Mapped[str] = mapped_column(String(1000), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class DepositAddress(Base):
+    """Per-user static Heleket deposit address for one currency/network pair."""
+
+    __tablename__ = "deposit_addresses"
+    __table_args__ = (
+        UniqueConstraint("user_id", "currency", "network", name="uq_deposit_address_user_currency_network"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    currency: Mapped[str] = mapped_column(String(16), nullable=False)
+    network: Mapped[str] = mapped_column(String(24), nullable=False)
+    address: Mapped[str] = mapped_column(String(256), nullable=False)
+    heleket_uuid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    order_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
