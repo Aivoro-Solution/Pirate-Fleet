@@ -124,6 +124,8 @@ class GameStateResponse(BaseModel):
     withdraw_gold_per_usdt: int
     min_deposit_usdt: float
     min_withdraw_gold: int
+    total_deposited_usdt: float
+    min_deposit_for_withdraw_usdt: float
     daily_withdraw_limit_usd: int
     withdraw_cooldown_remaining_seconds: int
     total_claim_count: int
