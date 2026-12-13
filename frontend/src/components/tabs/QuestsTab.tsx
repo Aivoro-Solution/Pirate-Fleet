@@ -106,12 +106,12 @@ export function QuestsTab({
         </button>
       </div>
 
-      {/* AdsGram Daily Treasure & 2x Speed Booster */}
+      {/* Daily Treasure & 2x Speed Booster */}
       <div className="wood-plank-dark rounded-xl p-2.5 space-y-2">
         <div className="flex items-center justify-between text-[10px] font-extrabold text-cyan-200">
           <span className="flex items-center gap-1">
             <Tv className="h-3.5 w-3.5" />
-            ADSGRAM REWARDS ({dailyAdCount}/{MAX_TOTAL_ADS_PER_DAY} TODAY)
+            DAILY AD REWARDS ({dailyAdCount}/{MAX_TOTAL_ADS_PER_DAY} TODAY)
           </span>
           <span>{onCooldown ? `Cooldown ${adCooldownSeconds}s` : '2m cooldown'}</span>
         </div>
