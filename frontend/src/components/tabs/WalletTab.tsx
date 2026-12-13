@@ -1,10 +1,35 @@
-import { ArrowDownLeft, ArrowUpRight, Clock, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Check, Clock, Copy, ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { getDepositAddressApi } from '../../services/api';
 import { TonConnectButton, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
 import { buildUsdtTransferPayload, getSenderJettonWallet } from '../../services/ton';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
 import { formatCooldownHMS, MIN_DEPOSIT_FOR_WITHDRAW_USDT, MIN_DEPOSIT_USDT } from '../../utils/economy';
+
+interface DepositOption {
+  currency: string;
+  network: string;
+  label: string;
+  symbol: string;
+  color: string;
+}
+
+const DEPOSIT_OPTIONS: DepositOption[] = [
+  { currency: 'USDT', network: 'BEP20', label: 'USDT', symbol: '₮', color: '#26a17b' },
+  { currency: 'USDT', network: 'Polygon', label: 'USDT', symbol: '₮', color: '#26a17b' },
+  { currency: 'USDT', network: 'Solana', label: 'USDT', symbol: '₮', color: '#26a17b' },
+  { currency: 'USDT', network: 'TON', label: 'USDT', symbol: '₮', color: '#26a17b' },
+  { currency: 'USDT', network: 'TRC20', label: 'USDT', symbol: '₮', color: '#26a17b' },
+  { currency: 'TRX', network: 'TRC20', label: 'TRX', symbol: '◆', color: '#eb0029' },
+  { currency: 'TON', network: 'TON', label: 'GRAM', symbol: '◆', color: '#0098ea' },
+  { currency: 'BNB', network: 'BEP20', label: 'BNB', symbol: '◆', color: '#f0b90b' },
+  { currency: 'DOGE', network: 'Dogecoin', label: 'DOGE', symbol: 'Ð', color: '#c2a633' },
+  { currency: 'LTC', network: 'Litecoin', label: 'LTC', symbol: 'Ł', color: '#345d9d' },
+  { currency: 'SOL', network: 'Solana', label: 'SOL', symbol: '◎', color: '#9945ff' },
+  { currency: 'POL', network: 'Polygon', label: 'POL', symbol: '⬡', color: '#8247e5' },
+];
 
 interface WalletTabProps {
   goldBalance: number;
@@ -43,6 +68,47 @@ export function WalletTab({
   const [withdrawAddr, setWithdrawAddr] = useState('');
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [showDepositPopup, setShowDepositPopup] = useState(false);
+  const [depositOption, setDepositOption] = useState<DepositOption>(DEPOSIT_OPTIONS[0]);
+  const [depositAddress, setDepositAddress] = useState<string | null>(null);
+  const [addressLoading, setAddressLoading] = useState(false);
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (mode !== 'deposit') return;
+    let cancelled = false;
+    setAddressLoading(true);
+    setAddressError(null);
+    setDepositAddress(null);
+    getDepositAddressApi(depositOption.currency, depositOption.network)
+      .then((res) => {
+        if (!cancelled) setDepositAddress(res.address);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAddressError(
+            err instanceof Error ? err.message : 'Could not load deposit address.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAddressLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, depositOption]);
+
+  const handleCopyAddress = async () => {
+    if (!depositAddress) return;
+    try {
+      await navigator.clipboard.writeText(depositAddress);
+    } catch {
+      // Clipboard may be unavailable in some webviews.
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  };
 
   const usdtEstimate = (goldBalance / WITHDRAW_GOLD_PER_USDT).toFixed(2);
   const parsedAmount = Number(amount) || 0;
@@ -91,7 +157,7 @@ export function WalletTab({
       });
     } catch (err) {
       setFeedback({
-        text: err instanceof Error ? err.message : 'Payment cancel / fail ho gaya',
+        text: err instanceof Error ? err.message : 'Payment cancelled or failed',
         isError: true,
       });
     }
@@ -204,6 +270,106 @@ export function WalletTab({
 
         {mode === 'deposit' ? (
           <>
+            <p className="text-[10px] font-extrabold tracking-wide text-amber-900">
+              CURRENCY AND NETWORK
+            </p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {DEPOSIT_OPTIONS.map((opt) => {
+                const selected =
+                  opt.currency === depositOption.currency && opt.network === depositOption.network;
+                return (
+                  <button
+                    key={`${opt.currency}-${opt.network}`}
+                    type="button"
+                    onClick={() => setDepositOption(opt)}
+                    className={`flex flex-col items-center gap-0.5 rounded-lg border px-1 py-1.5 active:scale-95 cursor-pointer ${
+                      selected
+                        ? 'border-amber-700 bg-amber-300/70 shadow'
+                        : 'border-amber-800/30 bg-white/60'
+                    }`}
+                  >
+                    <span
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-extrabold text-white"
+                      style={{ backgroundColor: opt.color }}
+                    >
+                      {opt.symbol}
+                    </span>
+                    <span className="text-[10px] font-extrabold leading-none text-amber-950">
+                      {opt.label}
+                    </span>
+                    <span className="text-[8px] font-bold leading-none text-amber-900/70">
+                      {opt.network}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 rounded-lg border border-dashed border-amber-800/40 bg-white/60 p-2">
+              {depositAddress ? (
+                <div className="shrink-0 rounded-md bg-white p-1">
+                  <QRCodeSVG value={depositAddress} size={72} />
+                </div>
+              ) : (
+                <div className="flex h-[80px] w-[80px] shrink-0 items-center justify-center rounded-md bg-amber-950/10 text-center text-[9px] font-bold text-amber-900/70">
+                  {addressLoading ? 'Loading...' : 'QR'}
+                </div>
+              )}
+              <div className="min-w-0 space-y-1">
+                <p className="text-[10px] font-extrabold text-amber-900">
+                  {depositOption.label} · {depositOption.network}
+                </p>
+                {addressLoading && (
+                  <p className="text-[10px] font-bold text-amber-900/75">
+                    Loading your deposit address...
+                  </p>
+                )}
+                {addressError && (
+                  <p className="text-[10px] font-bold text-rose-700">{addressError}</p>
+                )}
+                {depositAddress && (
+                  <>
+                    <p className="break-all font-mono text-[10px] font-bold leading-tight text-amber-950">
+                      {depositAddress}
+                    </p>
+                    <p className="text-[9px] font-bold leading-tight text-amber-900/75">
+                      Send at least <b>1 {depositOption.label}</b> (~1$) to the address on the{' '}
+                      <b>{depositOption.network}</b> network.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!depositAddress}
+              onClick={handleCopyAddress}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 py-1.5 font-display text-xs text-amber-950 shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied' : 'Copy address'}
+            </button>
+            <p className="text-[9px] font-bold text-amber-900/75">
+              Gold is credited automatically once confirmed on the network — this screen
+              refreshes by itself.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-amber-800/30 bg-white/60 px-2 py-1.5">
+                <p className="text-[9px] font-bold text-amber-900/70">Credited all-time</p>
+                <p className="font-display text-sm text-amber-950">
+                  ${totalDepositedUsdt.toFixed(2)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-amber-800/30 bg-white/60 px-2 py-1.5">
+                <p className="text-[9px] font-bold text-amber-900/70">Pending</p>
+                <p className="font-display text-sm text-amber-950">$0.00</p>
+              </div>
+            </div>
+
+            <p className="pt-1 text-[10px] font-extrabold tracking-wide text-amber-900">
+              OR DEPOSIT INSTANTLY WITH TON CONNECT
+            </p>
             <div className="flex items-center justify-center">
               <TonConnectButton />
             </div>
@@ -230,9 +396,6 @@ export function WalletTab({
                     : 'CONNECT WALLET FIRST'}
               </button>
             </div>
-            <p className="text-[9px] font-extrabold text-amber-900/75 text-center">
-              Deposit via USDT (TON network). Gold is credited after blockchain verification.
-            </p>
             {latestTreasury && (
               <p className="text-[9px] font-extrabold text-amber-900/75 text-center">
                 Treasury Split (70/10/20): ${latestTreasury.prizePoolUsdt.toFixed(2)} Prize • $
