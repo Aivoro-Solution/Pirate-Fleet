@@ -22,6 +22,10 @@ class DepositRequest(BaseModel):
     amount_usdt: float = Field(..., ge=1.0)
 
 
+class TonDepositVerifyRequest(BaseModel):
+    amount_usdt: float = Field(..., ge=1.0)
+
+
 class WithdrawRequest(BaseModel):
     network: Literal["USDT-BEP20", "USDT-TON"]
     address: str = Field(..., min_length=6, max_length=128)
