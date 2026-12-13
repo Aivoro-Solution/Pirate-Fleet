@@ -13,7 +13,7 @@ import {
   claimDailyStreakApi,
   claimMapApi,
   claimQuestApi,
-  depositUsdtApi,
+  verifyTonDepositApi,
   devResetApi,
   hireCrewApi,
   transferPartnerApi,
@@ -29,7 +29,6 @@ import {
   GameState,
   HarborConfig,
   HarborProgress,
-  TreasuryEntry,
   WalletNetwork,
   WalletTx,
 } from '../types/game';
@@ -44,21 +43,16 @@ import {
   calcLootRatePerSec,
   calcMaxAffordableCrew,
   CREW_CONTRACT_DAYS,
-  DEPOSIT_GOLD_PER_USDT,
   FREE_DAILY_CLAIM_LIMIT,
   MAX_BOOST_ADS_PER_DAY,
   MAX_HOLD_LEVEL,
   MAX_TOTAL_ADS_PER_DAY,
   MAX_TREASURE_ADS_PER_DAY,
-  MIN_DEPOSIT_USDT,
   MIN_PARTNER_TRANSFER_GOLD,
   MIN_WITHDRAW_GOLD,
   splitClaim8020,
   splitSpendBalances,
   TREASURE_AD_REWARD_GOLD,
-  TREASURY_ADMIN_MARGIN_PCT,
-  TREASURY_PRIZE_POOL_PCT,
-  TREASURY_REFERRAL_POOL_PCT,
   WITHDRAW_COOLDOWN_SECONDS,
   WITHDRAW_GOLD_PER_USDT,
 } from '../utils/economy';
@@ -1229,53 +1223,10 @@ export function usePirateGame(initialStartParam?: string) {
       const current = stateRef.current;
 
       if (type === 'deposit') {
-        if (amountUsdt < MIN_DEPOSIT_USDT) {
-          triggerHaptic('medium');
-          return { ok: false, error: 'Minimum deposit is $1.00 USDT' };
-        }
-        if (backendConnectedRef.current) {
-          try {
-            const apiState = await depositUsdtApi(network, amountUsdt);
-            setState((prev) => mapApiStateToGameState(apiState, prev));
-            triggerHaptic('success');
-            return { ok: true };
-          } catch (err) {
-            triggerHaptic('medium');
-            return { ok: false, error: err instanceof ApiError ? err.message : 'Deposit failed' };
-          }
-        }
-        const goldAdded = Number((amountUsdt * DEPOSIT_GOLD_PER_USDT).toFixed(4));
-        const prizeUsdt = Number((amountUsdt * TREASURY_PRIZE_POOL_PCT).toFixed(4));
-        const refUsdt = Number((amountUsdt * TREASURY_REFERRAL_POOL_PCT).toFixed(4));
-        const adminUsdt = Number((amountUsdt * TREASURY_ADMIN_MARGIN_PCT).toFixed(4));
-
-        setState((prev) => {
-          const newTx: WalletTx = {
-            id: `tx-${clickNow}`,
-            type: 'deposit',
-            network,
-            amountUsdt,
-            amountGold: goldAdded,
-            status: 'Confirmed',
-            timestamp: 'Just now',
-          };
-          const newTreasury: TreasuryEntry = {
-            id: `tr-${clickNow}`,
-            depositUsdt: amountUsdt,
-            prizePoolUsdt: prizeUsdt,
-            referralPoolUsdt: refUsdt,
-            adminMarginUsdt: adminUsdt,
-            timestamp: 'Just now',
-          };
-          return {
-            ...prev,
-            goldBalance: Number((prev.goldBalance + goldAdded).toFixed(4)),
-            transactions: [newTx, ...prev.transactions].slice(0, 8),
-            treasuryLedger: [newTreasury, ...prev.treasuryLedger].slice(0, 8),
-          };
-        });
-        triggerHaptic('success');
-        return { ok: true };
+        return {
+          ok: false,
+          error: 'Deposit TON Connect se karo — wallet connect karke USDT bhejo.',
+        };
       }
 
       const goldRequired = Math.round(amountUsdt * WITHDRAW_GOLD_PER_USDT);
@@ -1349,6 +1300,26 @@ export function usePirateGame(initialStartParam?: string) {
     []
   );
 
+  const verifyTonDeposit = useCallback(
+    async (amountUsdt: number): Promise<{ ok: boolean; error?: string }> => {
+      if (!backendConnectedRef.current) {
+        return { ok: false, error: 'Server se connect nahi hai, game dobara kholo.' };
+      }
+      try {
+        const apiState = await verifyTonDepositApi(amountUsdt);
+        setState((prev) => mapApiStateToGameState(apiState, prev));
+        triggerHaptic('success');
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof ApiError ? err.message : 'Deposit verify nahi hua',
+        };
+      }
+    },
+    []
+  );
+
   const resetGame = useCallback(() => {
     triggerHaptic('medium');
     const nowReset = Date.now();
@@ -1405,6 +1376,7 @@ export function usePirateGame(initialStartParam?: string) {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
+    verifyTonDeposit,
     resetGame,
   };
 }
