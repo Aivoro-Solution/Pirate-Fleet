@@ -24,6 +24,7 @@ export const MAX_TOTAL_ADS_PER_DAY = 8;
 export const MAX_TREASURE_ADS_PER_DAY = 5;
 export const MAX_BOOST_ADS_PER_DAY = 3;
 export const TREASURE_AD_REWARD_GOLD = 500;
+export const MIN_DEPOSIT_FOR_WITHDRAW_USDT = 10;
 export const AD_COOLDOWN_SECONDS = 120;
 export const BOOST_DURATION_SECONDS = 3600;
 export const BOOST_ELIGIBLE_MAP_IDS = [1, 2];
