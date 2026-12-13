@@ -1212,9 +1212,8 @@ def request_withdrawal(
             detail={
                 "code": "DEPOSIT_REQUIRED",
                 "message": (
-                    f"Withdrawal unlock karne ke liye pehle kam se kam "
-                    f"${MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit karo "
-                    f"(abhi tak deposit: ${total_deposited})"
+                    f"Deposit at least ${MIN_DEPOSIT_FOR_WITHDRAW_USDT} to unlock "
+                    f"withdrawals (deposited so far: ${total_deposited})"
                 ),
                 "total_deposited_usdt": float(total_deposited),
                 "min_deposit_for_withdraw_usdt": float(MIN_DEPOSIT_FOR_WITHDRAW_USDT),
