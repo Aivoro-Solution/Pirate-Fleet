@@ -111,6 +111,7 @@ export interface GameState {
   dailyStreakClaimedDate: string | null;
   lastWithdrawAt: number | null;
   partnerBalance: number;
+  totalDepositedUsdt: number;
   referredBy: string | null;
   quests: QuestItem[];
   transactions: WalletTx[];
