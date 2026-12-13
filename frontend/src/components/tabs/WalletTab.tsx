@@ -2,7 +2,7 @@ import { ArrowDownLeft, ArrowUpRight, Check, Clock, Copy, ShieldAlert } from 'lu
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getDepositAddressApi } from '../../services/api';
-import { TonConnectButton, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
+import { TonConnectButton, TonConnectUIProvider, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
 import { buildUsdtTransferPayload, getSenderJettonWallet } from '../../services/ton';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
@@ -48,7 +48,7 @@ interface WalletTabProps {
   onVerifyTonDeposit: (amountUsdt: number) => Promise<{ ok: boolean; error?: string }>;
 }
 
-export function WalletTab({
+function WalletTabInner({
   goldBalance,
   totalDepositedUsdt,
   dailyWithdrawLimitUsd,
@@ -511,5 +511,13 @@ export function WalletTab({
         </div>
       )}
     </div>
+  );
+}
+
+export function WalletTab(props: WalletTabProps) {
+  return (
+    <TonConnectUIProvider manifestUrl="https://piratefleet.cortexflow.tech/tonconnect-manifest.json">
+      <WalletTabInner {...props} />
+    </TonConnectUIProvider>
   );
 }
