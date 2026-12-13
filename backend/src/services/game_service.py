@@ -1396,6 +1396,28 @@ def claim_daily_streak(
     return build_game_state(db, user, now)
 
 
+def _notify_admin_support_ticket(user: User, ticket: SupportTicket) -> None:
+    """Best-effort Telegram DM to the admin when a support ticket arrives."""
+    if not settings.admin_telegram_id or not settings.telegram_bot_token:
+        return
+    username = f"@{user.username}" if user.username else "(no username)"
+    text = (
+        f"🆘 New support ticket {ticket.ticket_code}\n"
+        f"From: {username} (id {user.telegram_id})\n"
+        f"Topic: {ticket.topic}\n\n"
+        f"{ticket.message}"
+    )
+    try:
+        import httpx
+
+        httpx.post(
+            f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
+            json={"chat_id": settings.admin_telegram_id, "text": text},
+            timeout=10,
+        )
+    except Exception:
+        pass
+
 def create_support_ticket(
     db: Session,
     telegram_id: int,
@@ -1417,6 +1439,7 @@ def create_support_ticket(
     )
     db.add(ticket)
     db.commit()
+    _notify_admin_support_ticket(user, ticket)
     return SupportTicketResponse(
         ticket_code=ticket.ticket_code,
         topic=ticket.topic,
