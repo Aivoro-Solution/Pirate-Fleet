@@ -311,8 +311,8 @@ export const INITIAL_QUESTS: QuestItem[] = [
   },
   {
     id: 'q_ads3',
-    title: 'AdsGram Explorer',
-    description: 'Watch 3 AdsGram rewarded ads',
+    title: 'Treasure Explorer',
+    description: 'Watch 3 rewarded ads',
     rewardGold: 300,
     rewardType: 'upgrade_gold',
     progress: 0,
