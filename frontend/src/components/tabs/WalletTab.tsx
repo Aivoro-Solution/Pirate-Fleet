@@ -281,11 +281,11 @@ export function WalletTab({
               WITHDRAWAL LOCKED
             </p>
             <p className="text-[11px] font-bold text-amber-100/90">
-              Withdrawal unlock karne ke liye pehle kam se kam $
-              {MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit karo.
+              Deposit at least ${MIN_DEPOSIT_FOR_WITHDRAW_USDT} to unlock
+              withdrawals.
             </p>
             <p className="text-[11px] font-extrabold text-cyan-200 tabular-nums">
-              Abhi tak deposit: ${totalDepositedUsdt.toFixed(2)} / $
+              Deposited so far: ${totalDepositedUsdt.toFixed(2)} / $
               {MIN_DEPOSIT_FOR_WITHDRAW_USDT}
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -294,7 +294,7 @@ export function WalletTab({
                 onClick={() => setShowDepositPopup(false)}
                 className="rounded-lg bg-amber-950/60 py-2 font-display text-[11px] text-amber-100 active:scale-95 cursor-pointer"
               >
-                BAND KARO
+                CLOSE
               </button>
               <button
                 type="button"
@@ -304,7 +304,7 @@ export function WalletTab({
                 }}
                 className="rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-600 py-2 font-display text-[11px] text-white text-outline-dark shadow active:scale-95 cursor-pointer"
               >
-                DEPOSIT KARO
+                DEPOSIT NOW
               </button>
             </div>
           </div>
