@@ -21,7 +21,7 @@ export async function getSenderJettonWallet(ownerAddress: string): Promise<strin
   );
   const walletAddress = balance?.wallet_address?.address;
   if (!walletAddress) {
-    throw new Error('Is wallet me USDT nahi mila. Pehle USDT (TON) bhejo is wallet me.');
+    throw new Error('No USDT found in this wallet. Send USDT (TON) to this wallet first.');
   }
   return walletAddress as string;
 }
