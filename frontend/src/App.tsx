@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Tv, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { CaptainHubModal, CaptainMenuSection } from './components/CaptainHubModal';
 import { ClaimBootyButton } from './components/ClaimBootyButton';
@@ -8,7 +8,9 @@ import { TopHud } from './components/TopHud';
 import { CrewTab } from './components/tabs/CrewTab';
 import { HarborsTab } from './components/tabs/HarborsTab';
 import { QuestsTab } from './components/tabs/QuestsTab';
-import { WalletTab } from './components/tabs/WalletTab';
+const WalletTab = lazy(() =>
+  import('./components/tabs/WalletTab').then((m) => ({ default: m.WalletTab }))
+);
 import { useBackgroundMusic } from './hooks/useBackgroundMusic';
 import { usePirateGame } from './hooks/usePirateGame';
 import { HarborScene } from './scenes/HarborScene';
@@ -308,6 +310,7 @@ export function App() {
                 )}
 
                 {activeTab === 'wallet' && (
+                  <Suspense fallback={null}>
                   <WalletTab
                     goldBalance={state.goldBalance}
                     totalDepositedUsdt={state.totalDepositedUsdt}
@@ -319,6 +322,7 @@ export function App() {
                     telegramId={tgUser.id}
                     onVerifyTonDeposit={verifyTonDeposit}
                   />
+                  </Suspense>
                 )}
 
                 {activeTab === 'crew' && (
