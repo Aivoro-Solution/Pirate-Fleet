@@ -13,6 +13,8 @@ from src.models.schemas import (
     AuthInitRequest,
     ClaimMapRequest,
     ClaimResponse,
+    DepositAddressRequest,
+    DepositAddressResponse,
     DepositRequest,
     GameStateResponse,
     HireCrewRequest,
@@ -22,7 +24,7 @@ from src.models.schemas import (
     SupportTicketResponse,
     WithdrawRequest,
 )
-from src.services import game_service
+from src.services import game_service, heleket
 
 router = APIRouter(prefix="/api", tags=["pirate-fleet"])
 
@@ -232,6 +234,31 @@ def wallet_deposit_ton_verify(
         telegram_id=tg_user.telegram_id,
         amount_usdt=payload.amount_usdt,
     )
+
+
+@router.post("/wallet/deposit/address", response_model=DepositAddressResponse)
+def wallet_deposit_address(
+    payload: DepositAddressRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> DepositAddressResponse:
+    return heleket.get_or_create_deposit_address(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        currency=payload.currency,
+        network=payload.network,
+    )
+
+
+@router.post("/heleket/webhook")
+async def heleket_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON")
+    if not isinstance(payload, dict) or not heleket.verify_webhook_signature(payload):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
+    return heleket.handle_webhook(db, payload)
 
 
 @router.get("/leaderboard", response_model=LeaderboardResponse)
