@@ -177,8 +177,8 @@ QUEST_CATALOG: list[dict] = [
     },
     {
         "id": "q_ads3",
-        "title": "AdsGram Explorer",
-        "description": "Watch 3 AdsGram rewarded ads",
+        "title": "Treasure Explorer",
+        "description": "Watch 3 rewarded ads",
         "reward_gold": 300,
         "reward_type": "upgrade_gold",
         "target": 3,
@@ -1005,7 +1005,7 @@ def process_adsgram_reward(
     """
     AdsGram server-to-server reward callback:
     - Enforces max 8 total ads/day (UTC reset) and 2-minute cooldown between ads.
-    - treasure: max 5/day, grants +40 Gold to upgrade_gold_balance.
+    - treasure: max 5/day, grants +500 Gold to upgrade_gold_balance.
     - boost: max 3/day, doubles mining speed for 1h on Maps 1 & 2 only.
     - claim: credits +1 ad_claim_credits for Map 1 free-user 6th+ claims.
     """
