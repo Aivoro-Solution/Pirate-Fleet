@@ -56,6 +56,18 @@ export function triggerHaptic(type: 'light' | 'medium' | 'heavy' | 'success' = '
   }
 }
 
+export function openTelegramUrl(url: string): void {
+  try {
+    if (typeof WebApp.openTelegramLink === 'function' && WebApp.initData) {
+      WebApp.openTelegramLink(url);
+      return;
+    }
+  } catch {
+    // Fallback below
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 export function shareInviteLink(inviteUrl: string): void {
   const text = encodeURIComponent(
     'Join my Pirate Fleet crew (@piratefleetx_bot)! Earn 10% claim + 5% deposit partner Gold.'
