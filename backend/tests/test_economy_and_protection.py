@@ -126,12 +126,12 @@ def test_adsgram_monetization_cooldown_and_limits(db_session):
     t = datetime(2026, 12, 12, 2, 0, tzinfo=timezone.utc)
     game_service.init_or_get_user(db_session, telegram_id=301, username="ad_player", now=t)
 
-    # 1. Treasure ad grants +40 upgrade_gold_balance
+    # 1. Treasure ad grants +500 upgrade_gold_balance
     r1 = game_service.process_adsgram_reward(
         db_session, telegram_id=301, placement="treasure", transaction_id="tx_ad_1", now=t
     )
-    assert r1.reward_upgrade_gold == 40.0
-    assert r1.state.upgrade_gold_balance == 40.0
+    assert r1.reward_upgrade_gold == 500.0
+    assert r1.state.upgrade_gold_balance == 500.0
 
     # 2. 2-minute cooldown enforced
     with pytest.raises(HTTPException) as exc_cd:
@@ -253,12 +253,12 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
     try:
         r_init = client.post("/api/auth/init", json={}, headers=headers)
         assert r_init.status_code == 200
-        assert r_init.json()["referral_link"] == "https://t.me/piratefleetx_bot?startapp=ref_7701"
+        assert r_init.json()["referral_link"] == "https://t.me/piratefleetx_bot?start=ref_7701"
 
         # AdsGram reward callback
         r_ad = client.get("/api/ads/reward?userid=7701&placement=treasure", headers=headers)
         assert r_ad.status_code == 200
-        assert r_ad.json()["state"]["upgrade_gold_balance"] == 40.0
+        assert r_ad.json()["state"]["upgrade_gold_balance"] == 500.0
 
         # Deposit $10 USDT-BEP20 -> 100,000 Gold
         r_dep = client.post(
@@ -296,7 +296,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         r_streak1 = client.post("/api/streak/claim", headers=headers)
         assert r_streak1.status_code == 200
         assert r_streak1.json()["daily_streak"] == 2
-        assert r_streak1.json()["upgrade_gold_balance"] == 65.0  # 40 ad + 25 streak
+        assert r_streak1.json()["upgrade_gold_balance"] == 525.0  # 500 ad + 25 streak
 
         r_streak_dup = client.post("/api/streak/claim", headers=headers)
         assert r_streak_dup.status_code == 400
@@ -311,7 +311,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_qclaim.status_code == 200
         q_map2_after = next(q for q in r_qclaim.json()["quests"] if q["id"] == "q_map2")
         assert q_map2_after["claimed"] is True
-        assert r_qclaim.json()["gold_balance"] == pytest.approx(36_565.0, abs=0.1)
+        assert r_qclaim.json()["gold_balance"] == pytest.approx(37_025.0, abs=0.1)
 
         # Support ticket creation
         r_ticket = client.post(
@@ -357,3 +357,33 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
             settings.allow_dev_auth = old_dev_auth
     finally:
         app.dependency_overrides.clear()
+
+
+def test_withdrawal_requires_10_usdt_total_deposit(db_session):
+    state = game_service.init_or_get_user(db_session, telegram_id=424242, username="gate_test")
+    assert state.total_deposited_usdt == 0
+    assert state.min_deposit_for_withdraw_usdt == 10
+
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session, telegram_id=424242, network="USDT-BEP20",
+            address="0x1234567890abcdef", amount_gold=50_000,
+        )
+    assert exc.value.status_code == 403
+    assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
+
+    game_service.deposit_usdt(db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=6)
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session, telegram_id=424242, network="USDT-BEP20",
+            address="0x1234567890abcdef", amount_gold=50_000,
+        )
+    assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
+
+    state = game_service.deposit_usdt(db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=4)
+    assert state.total_deposited_usdt == 10
+    state = game_service.request_withdrawal(
+        db_session, telegram_id=424242, network="USDT-BEP20",
+        address="0x1234567890abcdef", amount_gold=50_000,
+    )
+    assert state.transactions[0].tx_type == "withdraw"
