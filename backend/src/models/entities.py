@@ -135,6 +135,7 @@ class WalletTransaction(Base):
     amount_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     amount_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    tx_hash: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
