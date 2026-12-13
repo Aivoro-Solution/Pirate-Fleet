@@ -100,6 +100,8 @@ export interface ApiGameState {
   withdraw_gold_per_usdt: number;
   min_deposit_usdt: number;
   min_withdraw_gold: number;
+  total_deposited_usdt: number;
+  min_deposit_for_withdraw_usdt: number;
   daily_withdraw_limit_usd: number;
   withdraw_cooldown_remaining_seconds: number;
   total_claim_count: number;
