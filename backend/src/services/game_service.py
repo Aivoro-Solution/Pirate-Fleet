@@ -1230,7 +1230,7 @@ def verify_ton_deposit(
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Blockchain check failed, thodi der baad phir try karo",
+            detail="Blockchain check failed, please try again in a moment",
         )
 
     for event in events:
@@ -1266,7 +1266,7 @@ def verify_ton_deposit(
             )
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Deposit abhi blockchain par nahi mila. 30 second ruk kar phir check karo.",
+        detail="Deposit not found on blockchain yet. Wait 30 seconds and check again.",
     )
 
 
@@ -1375,7 +1375,7 @@ def request_withdrawal(
         f"Amount: ${usdt_amount} USDT ({gold_dec} Gold)\n"
         f"Network: {network}\n"
         f"Address: {address.strip()}\n"
-        f"Status: PENDING — payout manually bhejna hai"
+        f"Status: PENDING — send payout manually"
     )
     return build_game_state(db, user, now)
 
