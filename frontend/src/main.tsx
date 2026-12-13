@@ -7,7 +7,7 @@ import './styles/index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <TonConnectUIProvider manifestUrl="https://pirate-fleet-e16.pages.dev/tonconnect-manifest.json">
+    <TonConnectUIProvider manifestUrl="https://piratefleet.cortexflow.tech/tonconnect-manifest.json">
       <App />
     </TonConnectUIProvider>
   </StrictMode>
