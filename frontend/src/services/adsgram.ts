@@ -23,7 +23,7 @@ declare global {
 }
 
 const BLOCK_ID =
-  (import.meta.env.VITE_ADSGRAM_BLOCK_ID as string | undefined) || 'int-65256';
+  (import.meta.env.VITE_ADSGRAM_BLOCK_ID as string | undefined) || '65360';
 
 let controller: AdsgramController | null = null;
 
