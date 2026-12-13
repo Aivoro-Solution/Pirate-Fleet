@@ -370,6 +370,27 @@ export function CaptainHubModal({
                 ))}
               </div>
 
+              <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-amber-100/80">
+                {[
+                  { label: 'Terms', url: 'https://piratefleet.cortexflow.tech/terms' },
+                  { label: 'Privacy', url: 'https://piratefleet.cortexflow.tech/privacy' },
+                  { label: 'Refund', url: 'https://piratefleet.cortexflow.tech/refund' },
+                  { label: 'Contact', url: 'https://piratefleet.cortexflow.tech/contact' },
+                ].map((link, i) => (
+                  <span key={link.label} className="flex items-center gap-1.5">
+                    {i > 0 && <span className="text-amber-100/40">·</span>}
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline decoration-amber-100/40 underline-offset-2 active:scale-95"
+                    >
+                      {link.label}
+                    </a>
+                  </span>
+                ))}
+              </div>
+
               <div className="wood-plank rounded-xl p-2.5 space-y-2">
                 <p className="flex items-center gap-1.5 font-display text-xs text-amber-100 text-outline-dark">
                   <MessageSquare className="h-3.5 w-3.5 text-cyan-300" />
