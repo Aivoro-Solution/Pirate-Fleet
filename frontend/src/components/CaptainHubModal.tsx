@@ -3,7 +3,6 @@ import {
   Anchor,
   BookOpen,
   Check,
-  Copy,
   Crown,
   Globe,
   Headphones,
@@ -77,7 +76,6 @@ export function CaptainHubModal({
   onClose,
 }: CaptainHubModalProps) {
   const [section, setSection] = useState<CaptainMenuSection>(initialSection);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [supportTopic, setSupportTopic] = useState('Deposit / Withdraw');
   const [supportMsg, setSupportMsg] = useState('');
   const [ticketSent, setTicketSent] = useState<string | null>(null);
@@ -132,16 +130,6 @@ export function CaptainHubModal({
 
   const myRank =
     liveLeaderboard?.current_user_rank ?? leaderboard.find((x) => x.isMe)?.rank ?? 1;
-
-  const handleCopy = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Ignore clipboard permission errors
-    }
-    setCopiedId(key);
-    window.setTimeout(() => setCopiedId(null), 1500);
-  };
 
   const handleSendSupport = async () => {
     const trimmed = supportMsg.trim();
@@ -359,13 +347,15 @@ export function CaptainHubModal({
               <div className="scroll-badge rounded-xl p-2.5 text-amber-950 space-y-2">
                 <p className="font-display text-xs text-amber-950">OFFICIAL CHANNELS & SUPPORT</p>
                 {[
-                  { key: 'bot', label: 'Game Bot', value: '@piratefleetx_bot' },
-                  { key: 'support', label: '24/7 Support Desk', value: '@PirateFleetSupport' },
-                  { key: 'channel', label: 'News & Payouts', value: '@PirateFleetPayments', url: 'https://t.me/PirateFleetPayments' },
+                  { key: 'bot', label: 'Game Bot', value: '@piratefleetx_bot', url: 'https://t.me/piratefleetx_bot', button: 'OPEN BOT' },
+                  { key: 'support', label: '24/7 Support Desk', value: '@PirateFleetSupport', url: 'https://t.me/PirateFleetSupport', button: 'OPEN SUPPORT' },
+                  { key: 'channel', label: 'News & Payouts', value: '@PirateFleetPayments', url: 'https://t.me/PirateFleetPayments', button: 'OPEN CHANNEL' },
                 ].map((item) => (
-                  <div
+                  <button
                     key={item.key}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-amber-950/10 px-2.5 py-1.5 border border-amber-800/25"
+                    type="button"
+                    onClick={() => openTelegramUrl(item.url)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-amber-950/10 px-2.5 py-1.5 border border-amber-800/25 text-left active:scale-[0.98] cursor-pointer"
                   >
                     <div className="min-w-0">
                       <p className="text-[10px] font-extrabold text-amber-900/75">{item.label}</p>
@@ -373,28 +363,10 @@ export function CaptainHubModal({
                         {item.value}
                       </p>
                     </div>
-                    {'url' in item && item.url && (
-                      <button
-                        type="button"
-                        onClick={() => openTelegramUrl(item.url)}
-                        className="flex shrink-0 items-center gap-1 rounded-md bg-gradient-to-b from-cyan-400 to-cyan-600 px-2 py-1 text-[10px] font-bold text-white active:scale-95 cursor-pointer"
-                      >
-                        OPEN CHANNEL
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(item.key, item.value)}
-                      className="flex shrink-0 items-center gap-1 rounded-md bg-amber-800 px-2 py-1 text-[10px] font-bold text-amber-50 active:scale-95 cursor-pointer"
-                    >
-                      {copiedId === item.key ? (
-                        <Check className="h-3 w-3" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                      {copiedId === item.key ? 'COPIED' : 'COPY'}
-                    </button>
-                  </div>
+                    <span className="flex shrink-0 items-center gap-1 rounded-md bg-gradient-to-b from-cyan-400 to-cyan-600 px-2 py-1 text-[10px] font-bold text-white">
+                      {item.button}
+                    </span>
+                  </button>
                 ))}
               </div>
 
