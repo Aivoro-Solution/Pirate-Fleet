@@ -77,6 +77,7 @@ export function App() {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
+    verifyTonDeposit,
     resetGame,
   } = usePirateGame(tgUser.startParam);
 
@@ -315,6 +316,8 @@ export function App() {
                     transactions={state.transactions}
                     treasuryLedger={state.treasuryLedger}
                     onSubmitTx={submitWalletTx}
+                    telegramId={tgUser.id}
+                    onVerifyTonDeposit={verifyTonDeposit}
                   />
                 )}
 
