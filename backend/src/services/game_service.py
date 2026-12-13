@@ -1130,6 +1130,7 @@ def deposit_usdt(
     network: str,
     amount_usdt: float,
     now: datetime | None = None,
+    tx_hash: str | None = None,
 ) -> GameStateResponse:
     """
     Confirm USDT deposit ($1.00 min, $1 = 10,000 Gold):
@@ -1143,6 +1144,15 @@ def deposit_usdt(
             detail="Minimum deposit is $1.00 USDT",
         )
     user = _lock_user(db, telegram_id)
+    if tx_hash:
+        existing = db.execute(
+            select(WalletTransaction).where(WalletTransaction.tx_hash == tx_hash)
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This deposit transaction was already credited",
+            )
     gold_added = to_gold_decimal(amount_usdt * DEPOSIT_GOLD_PER_USDT)
     usdt_dec = to_usdt_decimal(amount_usdt)
 
@@ -1154,6 +1164,7 @@ def deposit_usdt(
         amount_usdt=usdt_dec,
         amount_gold=gold_added,
         status="Confirmed",
+        tx_hash=tx_hash,
         created_at=now,
     )
     db.add(tx)
@@ -1184,6 +1195,79 @@ def deposit_usdt(
 
     db.commit()
     return build_game_state(db, user, now)
+
+
+def verify_ton_deposit(
+    db: Session,
+    telegram_id: int,
+    amount_usdt: float,
+    now: datetime | None = None,
+) -> GameStateResponse:
+    """Verify an on-chain USDT (TON jetton) deposit via TonAPI and credit Gold.
+
+    The player sends USDT to the game wallet with comment "PF:<telegram_id>".
+    We scan recent account events for a matching JettonTransfer that has not
+    been credited yet (event_id stored as tx_hash).
+    """
+    import httpx
+
+    now = now or _now_utc()
+    if amount_usdt < MIN_DEPOSIT_USDT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Minimum deposit is $1.00 USDT",
+        )
+    expected_micro = round(amount_usdt * 1_000_000)
+    expected_comment = f"PF:{telegram_id}"
+    try:
+        resp = httpx.get(
+            f"https://tonapi.io/v2/accounts/{settings.ton_deposit_wallet}/events",
+            params={"limit": 50},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        events = resp.json().get("events", [])
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Blockchain check failed, thodi der baad phir try karo",
+        )
+
+    for event in events:
+        event_id = event.get("event_id")
+        if not event_id:
+            continue
+        for action in event.get("actions", []):
+            if action.get("type") != "JettonTransfer" or action.get("status") != "ok":
+                continue
+            transfer = action.get("JettonTransfer") or {}
+            jetton = transfer.get("jetton") or {}
+            if (jetton.get("address") or "").lower() != settings.ton_usdt_master_raw.lower():
+                continue
+            recipient = (transfer.get("recipient") or {}).get("address") or ""
+            if recipient.lower() != settings.ton_deposit_wallet_raw.lower():
+                continue
+            if int(transfer.get("amount") or 0) != expected_micro:
+                continue
+            if (transfer.get("comment") or "").strip() != expected_comment:
+                continue
+            already = db.execute(
+                select(WalletTransaction).where(WalletTransaction.tx_hash == event_id)
+            ).scalar_one_or_none()
+            if already is not None:
+                continue
+            return deposit_usdt(
+                db=db,
+                telegram_id=telegram_id,
+                network="USDT-TON",
+                amount_usdt=amount_usdt,
+                now=now,
+                tx_hash=event_id,
+            )
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Deposit abhi blockchain par nahi mila. 30 second ruk kar phir check karo.",
+    )
 
 
 def request_withdrawal(
@@ -1284,6 +1368,15 @@ def request_withdrawal(
         )
     )
     db.commit()
+    username = f"@{user.username}" if user.username else "(no username)"
+    _notify_admin(
+        f"💸 New withdrawal request\n"
+        f"From: {username} (id {user.telegram_id})\n"
+        f"Amount: ${usdt_amount} USDT ({gold_dec} Gold)\n"
+        f"Network: {network}\n"
+        f"Address: {address.strip()}\n"
+        f"Status: PENDING — payout manually bhejna hai"
+    )
     return build_game_state(db, user, now)
 
 
@@ -1396,17 +1489,10 @@ def claim_daily_streak(
     return build_game_state(db, user, now)
 
 
-def _notify_admin_support_ticket(user: User, ticket: SupportTicket) -> None:
-    """Best-effort Telegram DM to the admin when a support ticket arrives."""
+def _notify_admin(text: str) -> None:
+    """Best-effort Telegram message to the admin channel/chat."""
     if not settings.admin_telegram_id or not settings.telegram_bot_token:
         return
-    username = f"@{user.username}" if user.username else "(no username)"
-    text = (
-        f"🆘 New support ticket {ticket.ticket_code}\n"
-        f"From: {username} (id {user.telegram_id})\n"
-        f"Topic: {ticket.topic}\n\n"
-        f"{ticket.message}"
-    )
     try:
         import httpx
 
@@ -1417,6 +1503,16 @@ def _notify_admin_support_ticket(user: User, ticket: SupportTicket) -> None:
         )
     except Exception:
         pass
+
+
+def _notify_admin_support_ticket(user: User, ticket: SupportTicket) -> None:
+    username = f"@{user.username}" if user.username else "(no username)"
+    _notify_admin(
+        f"🆘 New support ticket {ticket.ticket_code}\n"
+        f"From: {username} (id {user.telegram_id})\n"
+        f"Topic: {ticket.topic}\n\n"
+        f"{ticket.message}"
+    )
 
 def create_support_ticket(
     db: Session,
