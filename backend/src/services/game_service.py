@@ -46,6 +46,7 @@ from src.services.economy import (
     MAX_TREASURE_ADS_PER_DAY,
     MIN_DEPOSIT_USDT,
     MIN_PARTNER_TRANSFER_GOLD,
+    MIN_DEPOSIT_FOR_WITHDRAW_USDT,
     MIN_WITHDRAW_GOLD,
     REFERRAL_CLAIM_COMMISSION_RATE,
     REFERRAL_COMMISSION_WINDOW_DAYS,
@@ -328,6 +329,16 @@ def _settle_expired_contracts(
     return True
 
 
+def _total_deposited_usdt(db: Session, user_id: int) -> Decimal:
+    total = db.execute(
+        select(func.coalesce(func.sum(WalletTransaction.amount_usdt), 0)).where(
+            WalletTransaction.user_id == user_id,
+            WalletTransaction.tx_type == "deposit",
+            WalletTransaction.status == "Confirmed",
+        )
+    ).scalar_one()
+    return Decimal(total)
+
 def _compute_withdraw_cooldown_seconds(db: Session, user_id: int, now: datetime) -> int:
     cutoff = ensure_utc(now) - timedelta(seconds=WITHDRAW_COOLDOWN_SECONDS)
     latest = db.execute(
@@ -537,6 +548,8 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         withdraw_gold_per_usdt=WITHDRAW_GOLD_PER_USDT,
         min_deposit_usdt=MIN_DEPOSIT_USDT,
         min_withdraw_gold=MIN_WITHDRAW_GOLD,
+        total_deposited_usdt=round(float(_total_deposited_usdt(db, user.id)), 4),
+        min_deposit_for_withdraw_usdt=float(MIN_DEPOSIT_FOR_WITHDRAW_USDT),
         daily_withdraw_limit_usd=highest_limit_usd,
         withdraw_cooldown_remaining_seconds=cooldown_sec,
         total_claim_count=user.total_claim_count,
@@ -1187,9 +1200,26 @@ def request_withdrawal(
     - Minimum 50,000 Gold ($1.00 USDT).
     - Enforces highest unlocked map's daily_withdraw_limit_usd ($1..$25).
     - Rejects if PENDING or COMPLETED withdrawal exists in the last 24 hours.
+    - Requires at least $10 total confirmed deposits before any withdrawal.
     """
     now = now or _now_utc()
     user = _lock_user(db, telegram_id)
+
+    total_deposited = _total_deposited_usdt(db, user.id)
+    if total_deposited < MIN_DEPOSIT_FOR_WITHDRAW_USDT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "DEPOSIT_REQUIRED",
+                "message": (
+                    f"Withdrawal unlock karne ke liye pehle kam se kam "
+                    f"${MIN_DEPOSIT_FOR_WITHDRAW_USDT} deposit karo "
+                    f"(abhi tak deposit: ${total_deposited})"
+                ),
+                "total_deposited_usdt": float(total_deposited),
+                "min_deposit_for_withdraw_usdt": float(MIN_DEPOSIT_FOR_WITHDRAW_USDT),
+            },
+        )
 
     gold_dec = to_gold_decimal(amount_gold)
     if gold_dec < Decimal(MIN_WITHDRAW_GOLD):
