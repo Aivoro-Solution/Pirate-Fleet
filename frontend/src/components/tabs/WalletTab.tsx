@@ -52,7 +52,7 @@ export function WalletTab({
 
   const handleTonDeposit = async () => {
     if (!tonAddress) {
-      setFeedback({ text: 'Pehle TON wallet connect karo', isError: true });
+      setFeedback({ text: 'Connect your TON wallet first', isError: true });
       return;
     }
     if (!Number.isFinite(parsedAmount) || parsedAmount < MIN_DEPOSIT_USDT) {
@@ -60,7 +60,7 @@ export function WalletTab({
       return;
     }
     setDepositBusy(true);
-    setFeedback({ text: 'Wallet me payment confirm karo...' });
+    setFeedback({ text: 'Confirm the payment in your wallet...' });
     try {
       const jettonWallet = await getSenderJettonWallet(tonAddress);
       await tonConnectUI.sendTransaction({
@@ -73,7 +73,7 @@ export function WalletTab({
           },
         ],
       });
-      setFeedback({ text: 'Payment bhej diya, blockchain par verify ho raha hai...' });
+      setFeedback({ text: 'Payment sent, verifying on blockchain...' });
       for (let attempt = 0; attempt < 12; attempt += 1) {
         const res = await onVerifyTonDeposit(parsedAmount);
         if (res.ok) {
@@ -86,7 +86,7 @@ export function WalletTab({
         await new Promise((r) => window.setTimeout(r, 5000));
       }
       setFeedback({
-        text: 'Deposit abhi verify nahi hua. 1 minute baad phir DEPOSIT dabakar check karo, paisa safe hai.',
+        text: 'Deposit not verified yet. Wait 1 minute and tap DEPOSIT again to check — your funds are safe.',
         isError: true,
       });
     } catch (err) {
@@ -227,11 +227,11 @@ export function WalletTab({
                   ? 'PROCESSING...'
                   : tonAddress
                     ? `DEPOSIT $${parsedAmount || 0} USDT (TON)`
-                    : 'WALLET CONNECT KARO'}
+                    : 'CONNECT WALLET FIRST'}
               </button>
             </div>
             <p className="text-[9px] font-extrabold text-amber-900/75 text-center">
-              USDT (TON network) se deposit hoga, blockchain verify ke baad Gold milega.
+              Deposit via USDT (TON network). Gold is credited after blockchain verification.
             </p>
             {latestTreasury && (
               <p className="text-[9px] font-extrabold text-amber-900/75 text-center">
