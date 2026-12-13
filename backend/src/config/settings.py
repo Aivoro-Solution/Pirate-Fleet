@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     adsgram_secret: str = ""
     adsgram_require_token: bool = True
     allow_dev_auth: bool = True
+    admin_telegram_id: int = 0
     telegram_webhook_secret: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
