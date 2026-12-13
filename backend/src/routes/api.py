@@ -18,6 +18,7 @@ from src.models.schemas import (
     HireCrewRequest,
     LeaderboardResponse,
     SupportTicketRequest,
+    TonDepositVerifyRequest,
     SupportTicketResponse,
     WithdrawRequest,
 )
@@ -214,10 +215,21 @@ def wallet_deposit(
     tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
     db: Session = Depends(get_db),
 ) -> GameStateResponse:
-    return game_service.deposit_usdt(
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Direct deposit band hai. TON Connect se USDT bhejo, phir verify karo.",
+    )
+
+
+@router.post("/wallet/deposit/ton/verify", response_model=GameStateResponse)
+def wallet_deposit_ton_verify(
+    payload: TonDepositVerifyRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return game_service.verify_ton_deposit(
         db=db,
         telegram_id=tg_user.telegram_id,
-        network=payload.network,
         amount_usdt=payload.amount_usdt,
     )
 
