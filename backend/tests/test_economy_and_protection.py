@@ -260,14 +260,21 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_ad.status_code == 200
         assert r_ad.json()["state"]["upgrade_gold_balance"] == 500.0
 
-        # Deposit $10 USDT-BEP20 -> 100,000 Gold
+        # Direct deposit endpoint is closed (TON Connect verify only)
         r_dep = client.post(
             "/api/wallet/deposit",
             json={"network": "USDT-BEP20", "amount_usdt": 10.0},
             headers=headers,
         )
-        assert r_dep.status_code == 200
-        assert r_dep.json()["gold_balance"] == 100_000.0
+        assert r_dep.status_code == 400
+        # Credit $10 via service (as TON verify does) -> 100,000 Gold
+        _s = Session()
+        dep_state = game_service.deposit_usdt(
+            _s, telegram_id=7701, network="USDT-TON", amount_usdt=10.0,
+            tx_hash="test-event-7701",
+        )
+        _s.close()
+        assert dep_state.gold_balance == 100_000.0
 
         # Withdraw $1 (50,000 Gold) on USDT-BEP20 -> succeeds; second within 24h -> 429
         r_w1 = client.post(
