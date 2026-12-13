@@ -132,7 +132,7 @@ export function ClaimBootyButton({
         >
           <div className="pointer-events-none absolute inset-1 rounded-full bg-amber-300/35 blur-md" />
           <img
-            src="/assets/chest.png"
+            src="/assets/chest.webp"
             alt="Treasure Chest"
             className="relative h-11 w-11 object-contain drop-shadow-[0_3px_5px_rgba(0,0,0,0.6)]"
             draggable={false}
