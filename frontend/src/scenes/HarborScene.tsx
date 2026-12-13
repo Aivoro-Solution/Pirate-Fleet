@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { AnimatePresence, motion, PanInfo } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import { HARBORS } from '../data/harbors';
@@ -53,6 +54,21 @@ export function HarborScene({
   const canSlidePrev = harborIndex > 0;
   const canSlideNext = harborIndex < HARBORS.length - 1;
 
+  // Preload neighbouring harbors after first paint so swiping stays instant
+  // without downloading every harbor image on initial load.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      [harborIndex - 1, harborIndex + 1].forEach((i) => {
+        const neighbor = HARBORS[i];
+        if (neighbor) {
+          new Image().src = neighbor.backgroundImg;
+          new Image().src = neighbor.shipImg;
+        }
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [harborIndex]);
+
   const handlePanEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if ((info.offset.x < -45 || info.velocity.x < -300) && canSlideNext) {
       onSwitchHarbor(1);
@@ -81,6 +97,8 @@ export function HarborScene({
           {/* Full-screen 2.5D Isometric Harbor Background */}
           <img
             src={harbor.backgroundImg}
+            fetchPriority="high"
+            decoding="async"
             alt={harbor.name}
             className={`h-full w-full object-cover object-center transition-all duration-300 ${
               isUnlocked ? '' : 'brightness-50 saturate-50'
