@@ -20,7 +20,7 @@ import {
   createSupportTicketApi,
   getLeaderboardApi,
 } from '../services/api';
-import { TelegramUserContext } from '../services/telegram';
+import { openTelegramUrl, TelegramUserContext } from '../services/telegram';
 import { AppLanguage, LANGUAGE_OPTIONS, TranslationBundle } from '../utils/i18n';
 
 export type CaptainMenuSection = 'profile' | 'ranking' | 'contacts' | 'language' | 'guide';
@@ -361,7 +361,7 @@ export function CaptainHubModal({
                 {[
                   { key: 'bot', label: 'Game Bot', value: '@piratefleetx_bot' },
                   { key: 'support', label: '24/7 Support Desk', value: '@PirateFleetSupport' },
-                  { key: 'channel', label: 'News & Payouts', value: 't.me/PirateFleetNews' },
+                  { key: 'channel', label: 'News & Payouts', value: '@PirateFleetPayments', url: 'https://t.me/PirateFleetPayments' },
                 ].map((item) => (
                   <div
                     key={item.key}
@@ -373,6 +373,15 @@ export function CaptainHubModal({
                         {item.value}
                       </p>
                     </div>
+                    {'url' in item && item.url && (
+                      <button
+                        type="button"
+                        onClick={() => openTelegramUrl(item.url)}
+                        className="flex shrink-0 items-center gap-1 rounded-md bg-gradient-to-b from-cyan-400 to-cyan-600 px-2 py-1 text-[10px] font-bold text-white active:scale-95 cursor-pointer"
+                      >
+                        OPEN CHANNEL
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleCopy(item.key, item.value)}
