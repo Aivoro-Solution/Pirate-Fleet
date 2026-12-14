@@ -39,8 +39,24 @@ class WithdrawRequest(BaseModel):
     amount_gold: float = Field(..., ge=50_000, le=100_000_000, allow_inf_nan=False)
 
 
+AD_PLACEMENTS = Literal[
+    "claim",
+    "treasure",
+    "boost",
+    "daily_bonus",
+    "unlock_discount",
+    "free_crew",
+    "hold_fill",
+    "extra_treasure",
+]
+
+
+class UnlockMapRequest(BaseModel):
+    use_discount: bool = False
+
+
 class AdSessionRequest(BaseModel):
-    placement: Literal["claim", "treasure", "boost"]
+    placement: AD_PLACEMENTS
     map_id: int | None = None
 
 
@@ -84,8 +100,14 @@ class MapStateResponse(BaseModel):
     boost_active: bool
     boost_remaining_seconds: int
     boost_eligible: bool
+    unlock_discount_active: bool = False
+    discounted_unlock_cost: int | None = None
+    unlock_discount_expires_at: datetime | None = None
     next_contract_expires_at: datetime | None
+    next_contract_quantity: int | None = None
     active_contract_count: int
+    free_crew_count: int = 0
+    free_crew_remaining_seconds: int = 0
 
 
 class TransactionResponse(BaseModel):
@@ -162,6 +184,14 @@ class GameStateResponse(BaseModel):
     max_treasure_ads_per_day: int
     daily_boost_ad_count: int
     max_boost_ads_per_day: int
+    daily_bonus_ad_count: int = 0
+    max_daily_bonus_ads_per_day: int = 1
+    daily_free_crew_ad_count: int = 0
+    max_free_crew_ads_per_day: int = 2
+    daily_hold_fill_ad_count: int = 0
+    max_hold_fill_ads_per_day: int = 2
+    daily_extra_treasure_ad_count: int = 0
+    max_extra_treasure_ads_per_day: int = 1
     ad_cooldown_remaining_seconds: int
     daily_streak: int
     daily_streak_claimed_date: str | None
@@ -190,7 +220,12 @@ class ClaimResponse(BaseModel):
 class AdRewardResponse(BaseModel):
     placement: str
     reward_upgrade_gold: float
+    reward_gold: float = 0
     boost_expires_at: datetime | None
+    discount_map_id: int | None = None
+    discount_expires_at: datetime | None = None
+    free_crew_added: int = 0
+    free_crew_expires_at: datetime | None = None
     ad_claim_credits: int
     daily_ad_count: int
     state: GameStateResponse
