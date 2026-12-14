@@ -39,6 +39,13 @@ def _extract_client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+@router.get("/prices")
+def public_prices() -> dict:
+    """Public USD prices for deposit currencies (no auth), so the deposit
+    page can show the minimum in coin amount instead of dollars."""
+    return {"prices": oxapay.get_prices()}
+
+
 @router.get("/payouts", response_model=PayoutsResponse)
 def public_payouts(db: Session = Depends(get_db)) -> PayoutsResponse:
     """Public payout confirmations (no auth): completed withdrawals only,
