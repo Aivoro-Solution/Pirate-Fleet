@@ -442,7 +442,7 @@ def _settle_expired_contracts(
     now: datetime,
 ) -> bool:
     """
-    Settle any 100-day crew contracts that expired <= now:
+    Settle any 90-day crew contracts that expired <= now:
     chronologically accrue loot up to each contract's expires_at, then reduce crew_count.
     """
     now_utc = ensure_utc(now)
@@ -988,9 +988,9 @@ def hire_crew(
 ) -> GameStateResponse:
     """
     Hire +1/+10/+50 or MAX affordable crew under row locks:
-    - Settle expired 100-day contracts & snapshot pending gold before incrementing crew_count.
+    - Settle expired 90-day contracts & snapshot pending gold before incrementing crew_count.
     - Deduct cost from upgrade_gold_balance first, then gold_balance.
-    - Create a 100-day CrewContract row for the newly hired batch.
+    - Create a 90-day CrewContract row for the newly hired batch.
     """
     now = now or _now_utc()
     user = _lock_user(db, telegram_id)
