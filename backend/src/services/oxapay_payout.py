@@ -32,7 +32,15 @@ PAYOUT_CALLBACK_URL = "https://pirate-api.cortexflow.tech/api/oxapay/payout-webh
 PAYMENTS_CHANNEL_ID = -1006014091464  # @PirateFleetPayments
 
 # Game withdrawal network label -> OxaPay network name.
-PAYOUT_NETWORKS = {"BEP20": "BSC", "TON": "TON"}
+PAYOUT_NETWORKS = {
+    "USDT-BEP20": "BSC",
+    "USDT-TON": "TON",
+    "USDT-Polygon": "Polygon",
+    # Legacy short labels.
+    "BEP20": "BSC",
+    "TON": "TON",
+    "Polygon": "Polygon",
+}
 
 
 def payout_configured() -> bool:
@@ -67,7 +75,7 @@ def create_payout(db: Session, withdrawal: Withdrawal) -> str:
         json={
             "address": withdrawal.address,
             "currency": "USDT",
-            "amount": float(withdrawal.amount_usdt),
+            "amount": float(withdrawal.net_amount_usdt or withdrawal.amount_usdt),
             "network": network,
             "callback_url": PAYOUT_CALLBACK_URL,
             "description": f"Pirate Fleet withdrawal #{withdrawal.id}",
@@ -104,7 +112,7 @@ def _post_payout_confirmation(db: Session, withdrawal: Withdrawal) -> None:
     name = f"@{user.username}" if user and user.username else "A captain"
     text = (
         "✅ Payout completed\n"
-        f"{name} received {withdrawal.amount_usdt} USDT ({withdrawal.network}).\n"
+        f"{name} received {withdrawal.net_amount_usdt or withdrawal.amount_usdt} USDT ({withdrawal.network}).\n"
         f"Tx: {withdrawal.tx_hash}\n"
         "All payouts: https://piratefleet.cortexflow.tech/payouts"
     )
