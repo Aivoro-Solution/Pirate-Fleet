@@ -120,6 +120,35 @@ class TransactionResponse(BaseModel):
     created_at: datetime
 
 
+class DepositHistoryEntry(BaseModel):
+    id: int
+    currency: str
+    network: str
+    amount_usd: float
+    gold_credited: float
+    status: str
+    tx_hash: str | None = None
+    created_at: datetime
+
+
+class WithdrawalHistoryEntry(BaseModel):
+    id: int
+    network: str
+    amount_usd: float
+    fee_usd: float
+    net_received_usd: float
+    gold_deducted: float
+    status: str
+    tx_hash: str | None = None
+    created_at: datetime
+    completed_at: datetime | None = None
+
+
+class WalletHistoryResponse(BaseModel):
+    deposits: list[DepositHistoryEntry]
+    withdrawals: list[WithdrawalHistoryEntry]
+
+
 class TreasuryEntryResponse(BaseModel):
     id: int
     deposit_usdt: float
