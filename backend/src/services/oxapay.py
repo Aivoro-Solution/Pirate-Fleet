@@ -28,20 +28,21 @@ WEBHOOK_URL = "https://pirate-api.cortexflow.tech/api/oxapay/webhook"
 SETUP_MESSAGE = "Deposits are being set up, please try again later."
 
 # (currency, network label shown in game) -> OxaPay network name
-# (exact names from GET /v1/common/networks; native TON coin symbol is GRAM).
+# (network keys from GET /v1/common/currencies; display names like
+# "Binance Smart Chain" are rejected with invalid_network).
 DEPOSIT_OPTIONS: dict[tuple[str, str], str] = {
-    ("USDT", "BEP20"): "Binance Smart Chain",
-    ("USDT", "Polygon"): "Polygon Network",
-    ("USDT", "Solana"): "Solana Network",
-    ("USDT", "TON"): "TON Network",
-    ("USDT", "TRC20"): "Tron Network",
-    ("TRX", "TRC20"): "Tron Network",
-    ("TON", "TON"): "TON Network",
-    ("BNB", "BEP20"): "Binance Smart Chain",
-    ("DOGE", "Dogecoin"): "Dogecoin Network",
-    ("LTC", "Litecoin"): "Litecoin Network",
-    ("SOL", "Solana"): "Solana Network",
-    ("POL", "Polygon"): "Polygon Network",
+    ("USDT", "BEP20"): "BSC",
+    ("USDT", "Polygon"): "Polygon",
+    ("USDT", "Solana"): "Solana",
+    ("USDT", "TON"): "TON",
+    ("USDT", "TRC20"): "Tron",
+    ("TRX", "TRC20"): "Tron",
+    ("TON", "TON"): "TON",
+    ("BNB", "BEP20"): "BSC",
+    ("DOGE", "Dogecoin"): "Dogecoin",
+    ("LTC", "Litecoin"): "Litecoin",
+    ("SOL", "Solana"): "Solana",
+    ("POL", "Polygon"): "Polygon",
 }
 
 _ORDER_ID_RE = re.compile(r"^pf_(\d+)_([A-Z]+)_(.+)$")
