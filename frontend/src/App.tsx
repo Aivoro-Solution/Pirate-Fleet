@@ -67,7 +67,7 @@ export function App() {
     isCurrentHarborUnlocked,
     holdPercent,
     claimBooty,
-    watchAdsGramAd,
+    watchRewardedAd,
     claimDailyStreak,
     switchHarbor,
     selectHarbor,
@@ -118,7 +118,7 @@ export function App() {
   };
 
   const handleCompleteRewardedAd = async () => {
-    const adRes = await watchAdsGramAd('claim', activeHarbor.id);
+    const adRes = await watchRewardedAd('claim', activeHarbor.id);
     if (adRes.ok || state.adClaimCredits > 0) {
       claimBooty({ adVerified: true });
     }
@@ -182,7 +182,7 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* AdsGram Rewarded Ad Gate Modal for Solo Map 1 Free Users (>= 5 daily claims) */}
+        {/* Rewarded Ad Gate Modal for Solo Map 1 Free Users (>= 5 daily claims) */}
         <AnimatePresence>
           {showAdGate && (
             <motion.div
@@ -201,10 +201,10 @@ export function App() {
                   <Tv className="h-5 w-5" />
                 </div>
                 <h3 className="font-display text-base text-amber-100 text-outline-dark">
-                  ADSGRAM REWARDED CLAIM
+                  REWARDED AD CLAIM
                 </h3>
                 <p className="mt-1 text-xs text-amber-100/85">
-                  Solo Small Harbor captains get 5 free claims/day. Watch an AdsGram ad or unlock
+                  Solo Small Harbor captains get 5 free claims/day. Watch a rewarded ad or unlock
                   Skull Island (2/6) for unlimited ad-free claims.
                 </p>
                 <div className="mt-3 flex flex-col gap-2">
@@ -293,7 +293,7 @@ export function App() {
                     boostRemainingSeconds={boostRemainingSeconds}
                     onClaimQuest={claimQuest}
                     onClaimDailyStreak={claimDailyStreak}
-                    onWatchAd={watchAdsGramAd}
+                    onWatchAd={watchRewardedAd}
                   />
                 )}
 
