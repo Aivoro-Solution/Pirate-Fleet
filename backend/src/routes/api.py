@@ -12,6 +12,8 @@ from src.config.settings import settings
 from src.middleware.telegram_auth import AuthenticatedTelegramUser, get_current_telegram_user
 from src.models.schemas import (
     AdRewardResponse,
+    AdSessionRequest,
+    AdSessionResponse,
     AuthInitRequest,
     ClaimMapRequest,
     ClaimResponse,
@@ -32,9 +34,15 @@ router = APIRouter(prefix="/api", tags=["pirate-fleet"])
 
 
 def _extract_client_ip(request: Request) -> str | None:
+    # nginx sets X-Real-IP from the actual TCP peer; the first
+    # X-Forwarded-For entry is client-supplied and spoofable, which would
+    # let referral farms dodge the same-IP guard.
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip:
+        return real_ip.strip()
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else None
 
 
@@ -183,6 +191,24 @@ def transfer_partner(
     return game_service.transfer_partner_balance(db=db, telegram_id=tg_user.telegram_id)
 
 
+@router.post("/ads/session", response_model=AdSessionResponse)
+def create_ad_session_endpoint(
+    payload: AdSessionRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> AdSessionResponse:
+    token = game_service.create_ad_session(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        placement=payload.placement,
+        map_id=payload.map_id,
+    )
+    return AdSessionResponse(
+        session_token=token,
+        min_watch_seconds=game_service.AD_SESSION_MIN_WATCH_SECONDS,
+    )
+
+
 @router.get("/ads/reward", response_model=AdRewardResponse)
 def adsgram_reward_callback(
     userid: int | None = Query(default=None, description="AdsGram userid (telegram_id)"),
@@ -190,6 +216,7 @@ def adsgram_reward_callback(
     map_id: int | None = Query(default=None),
     transaction_id: str | None = Query(default=None),
     secret: str | None = Query(default=None),
+    session_token: str | None = Query(default=None),
     x_telegram_init_data: str | None = Header(default=None),
     x_telegram_user_id: int | None = Header(default=None),
     x_telegram_username: str | None = Header(default=None),
@@ -224,6 +251,11 @@ def adsgram_reward_callback(
         map_id=map_id,
         transaction_id=transaction_id,
         secret=secret,
+        session_token=session_token,
+        # Server-to-server AdsGram callbacks (secret mode) are already
+        # authenticated by the shared secret; in-game rewards must present
+        # a one-time ad session token instead.
+        require_session=not settings.adsgram_secret,
     )
 
 
