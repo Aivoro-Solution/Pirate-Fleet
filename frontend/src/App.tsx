@@ -66,6 +66,7 @@ export function App() {
     dailyWithdrawLimitUsd,
     withdrawCooldownSeconds,
     adCooldownSeconds,
+    holdFillCooldownSeconds,
     isFreeTierOnly,
     requiresAdForClaim,
     slideDirection,
@@ -313,6 +314,8 @@ export function App() {
                     dailyBonusAdCount={state.dailyBonusAdCount}
                     dailyFreeCrewAdCount={state.dailyFreeCrewAdCount}
                     dailyHoldFillAdCount={state.dailyHoldFillAdCount}
+                    holdFillProgress={state.holdFillProgress}
+                    holdFillCooldownSeconds={holdFillCooldownSeconds}
                     dailyExtraTreasureAdCount={state.dailyExtraTreasureAdCount}
                     freeCrewCount={activeProgress.freeCrewCount ?? 0}
                     adCooldownSeconds={adCooldownSeconds}
