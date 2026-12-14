@@ -153,7 +153,6 @@ export interface ApiAdRewardResponse {
 
 export interface ApiLeaderboardEntry {
   rank: number;
-  telegram_id: number;
   username: string;
   total_gold: number;
   unlocked_maps: number;
@@ -230,10 +229,10 @@ export const upgradeHoldApi = (mapId: number) =>
     method: 'POST',
   });
 
-export const claimMapApi = (mapId: number, adVerified = false, adToken?: string) =>
+export const claimMapApi = (mapId: number) =>
   apiRequest<ApiClaimResponse>(`/api/maps/${mapId}/claim`, {
     method: 'POST',
-    body: JSON.stringify({ ad_verified: adVerified, ad_token: adToken ?? null }),
+    body: JSON.stringify({}),
   });
 
 export const transferPartnerApi = () =>
@@ -241,14 +240,27 @@ export const transferPartnerApi = () =>
     method: 'POST',
   });
 
-export const triggerAdsgramRewardApi = (
+export const createAdSessionApi = (
   placement: 'claim' | 'treasure' | 'boost',
   mapId?: number
+) =>
+  apiRequest<{ session_token: string; min_watch_seconds: number }>('/api/ads/session', {
+    method: 'POST',
+    body: JSON.stringify({ placement, map_id: mapId ?? null }),
+  });
+
+export const triggerAdsgramRewardApi = (
+  placement: 'claim' | 'treasure' | 'boost',
+  mapId?: number,
+  sessionToken?: string
 ) => {
   const params = new URLSearchParams({
     placement,
     transaction_id: `web-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   });
+  if (sessionToken) {
+    params.set('session_token', sessionToken);
+  }
   if (mapId !== undefined) {
     params.set('map_id', String(mapId));
   }
