@@ -40,6 +40,11 @@ def _ensure_new_user_columns() -> None:
                 conn.execute(
                     text("ALTER TABLE withdrawals ADD COLUMN payout_track_id VARCHAR(64)")
                 )
+            for col_name in ("fee_usdt", "net_amount_usdt"):
+                if col_name not in withdrawal_cols:
+                    conn.execute(
+                        text(f"ALTER TABLE withdrawals ADD COLUMN {col_name} NUMERIC(12, 4)")
+                    )
         if "crew_contracts" in inspector.get_table_names():
             contract_cols = {c["name"] for c in inspector.get_columns("crew_contracts")}
             if "kind" not in contract_cols:
