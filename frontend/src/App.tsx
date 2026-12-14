@@ -77,6 +77,7 @@ export function App() {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
+    resetGame,
   } = usePirateGame(tgUser.startParam);
 
   useEffect(() => {
@@ -158,6 +159,7 @@ export function App() {
           isMusicPlaying={isMusicPlaying}
           t={t}
           onToggleMusic={toggleMusic}
+          onResetGame={resetGame}
         />
 
         {/* Captain's Log Modal: Profile, Ranking, Contacts, Language & User Guide */}
