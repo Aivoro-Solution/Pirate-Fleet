@@ -139,7 +139,7 @@ export function HarborScene({
                   Cost: {effectiveUnlockCost.toLocaleString()} GOLD{unlockDiscountActive ? ' (20% OFF)' : ''}
                 </p>
                 <p className="mt-0.5 text-[10px] font-bold text-amber-100/75">
-                  Max Crew: {harbor.maxCrew} • Base Hold: {harbor.baseHold.toLocaleString()} • ${harbor.dailyWithdrawLimitUsd}/day limit
+                  Max Crew: {harbor.maxCrew} • Base Hold: {harbor.baseHold.toLocaleString()}
                 </p>
                 <button
                   type="button"
