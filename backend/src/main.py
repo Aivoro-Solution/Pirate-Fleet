@@ -34,6 +34,12 @@ def _ensure_new_user_columns() -> None:
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
                 conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"))
+        if "withdrawals" in inspector.get_table_names():
+            withdrawal_cols = {c["name"] for c in inspector.get_columns("withdrawals")}
+            if "payout_track_id" not in withdrawal_cols:
+                conn.execute(
+                    text("ALTER TABLE withdrawals ADD COLUMN payout_track_id VARCHAR(64)")
+                )
         if "crew_contracts" in inspector.get_table_names():
             contract_cols = {c["name"] for c in inspector.get_columns("crew_contracts")}
             if "kind" not in contract_cols:
