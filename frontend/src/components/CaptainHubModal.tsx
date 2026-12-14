@@ -479,8 +479,8 @@ export function CaptainHubModal({
                   body: 'Deposit via USDT-BEP20 or USDT-TON at $1 = 10,000 Gold (min $1). Withdraw as USDT on BEP20, TON or Polygon at 50,000 Gold = $1 (min $1). Daily limits scale from $1/day (Small Harbor) up to $25/day (El Dorado) with a 24h cooldown.',
                 },
                 {
-                  title: '3. Sequential Harbors, Holds & 75-Day Crew',
-                  body: 'Unlock Maps 1 → 6 in order. Cargo Hold upgrades Lv. 1–10 add +25% capacity (+50% cost, rounded to 25). Map 1’s 10 starter pirates are permanent; hired pirates work for 75 days.',
+                  title: '3. Sequential Harbors, Holds & 100-Day Crew',
+                  body: 'Unlock Maps 1 → 6 in order. Cargo Hold upgrades Lv. 1–10 add +25% capacity (+50% cost, rounded to 25). Map 1’s 10 starter pirates are permanent; hired pirates work for 100 days.',
                 },
                 {
                   title: '4. Ad Rewards & Fair-Play Limits',
