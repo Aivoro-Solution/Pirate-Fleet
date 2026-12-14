@@ -10,7 +10,8 @@ import {
   MAX_DAILY_BONUS_ADS_PER_DAY,
   MAX_EXTRA_TREASURE_ADS_PER_DAY,
   MAX_FREE_CREW_ADS_PER_DAY,
-  MAX_HOLD_FILL_ADS_PER_DAY,
+  HOLD_FILL_ADS_REQUIRED,
+  MAX_HOLD_FILLS_PER_DAY,
   MAX_TOTAL_ADS_PER_DAY,
   MAX_TREASURE_ADS_PER_DAY,
   TREASURE_AD_REWARD_GOLD,
@@ -30,6 +31,8 @@ interface QuestsTabProps {
   dailyBonusAdCount: number;
   dailyFreeCrewAdCount: number;
   dailyHoldFillAdCount: number;
+  holdFillProgress: number;
+  holdFillCooldownSeconds: number;
   dailyExtraTreasureAdCount: number;
   freeCrewCount: number;
   adCooldownSeconds: number;
@@ -71,6 +74,8 @@ export function QuestsTab({
   dailyBonusAdCount,
   dailyFreeCrewAdCount,
   dailyHoldFillAdCount,
+  holdFillProgress,
+  holdFillCooldownSeconds,
   dailyExtraTreasureAdCount,
   freeCrewCount,
   adCooldownSeconds,
@@ -94,7 +99,10 @@ export function QuestsTab({
         daily_bonus: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Gold credited!`,
         boost: `2x Mining Boost active on ${activeHarbor.name} for 1h!`,
         free_crew: `+${FREE_CREW_AD_CREW} free crew on ${activeHarbor.name} for 1h!`,
-        hold_fill: `Hold filled on ${activeHarbor.name} — claim your Gold!`,
+        hold_fill:
+          holdFillProgress + 1 >= HOLD_FILL_ADS_REQUIRED
+            ? `Hold filled on ${activeHarbor.name} — claim your Gold!`
+            : `Hold Fill progress ${holdFillProgress + 1}/${HOLD_FILL_ADS_REQUIRED} — keep watching!`,
       };
       setAdFeedback({ text: messages[placement] ?? 'Reward credited!' });
     } else {
@@ -257,24 +265,33 @@ export function QuestsTab({
             </span>
           </button>
 
-          {/* Instant Hold Fill Ad */}
+          {/* Instant Hold Fill: watch 10 ads to fill this Hold */}
           <button
             type="button"
             disabled={
               !isCurrentHarborUnlocked ||
-              maxAdsReached ||
-              onCooldown ||
-              dailyHoldFillAdCount >= MAX_HOLD_FILL_ADS_PER_DAY
+              holdFillCooldownSeconds > 0 ||
+              dailyHoldFillAdCount >= MAX_HOLD_FILLS_PER_DAY
             }
             onClick={() => handleWatch('hold_fill')}
             className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
               <Package className="h-3 w-3 text-amber-700" />
-              INSTANT HOLD FILL ({dailyHoldFillAdCount}/{MAX_HOLD_FILL_ADS_PER_DAY})
+              INSTANT HOLD FILL ({holdFillProgress}/{HOLD_FILL_ADS_REQUIRED})
             </span>
             <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
-              Fill this Hold now
+              {dailyHoldFillAdCount >= MAX_HOLD_FILLS_PER_DAY
+                ? 'Done for today'
+                : holdFillCooldownSeconds > 0
+                  ? `Next ad in ${holdFillCooldownSeconds}s`
+                  : `Watch ${HOLD_FILL_ADS_REQUIRED} ads to fill your Hold (${holdFillProgress}/${HOLD_FILL_ADS_REQUIRED})`}
+            </span>
+            <span className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-amber-950/20">
+              <span
+                className="block h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
+                style={{ width: `${Math.round((holdFillProgress / HOLD_FILL_ADS_REQUIRED) * 100)}%` }}
+              />
             </span>
           </button>
         </div>
