@@ -12,6 +12,7 @@ payment lands; we credit Gold via game_service.deposit_usdt using the USD
 import hashlib
 import hmac
 import re
+import time
 
 import httpx
 from fastapi import HTTPException, status
@@ -203,3 +204,44 @@ def handle_webhook(db: Session, payload: dict) -> dict:
         f"Gold credited: {round(amount_usd * 10000):,}"
     )
     return {"status": "credited"}
+
+
+# Game currencies shown on the deposit page; TON's price is keyed as GRAM
+# on OxaPay. Prices are USD per coin.
+PRICE_SYMBOLS = ("USDT", "TRX", "GRAM", "BNB", "DOGE", "LTC", "SOL", "POL")
+_PRICES_CACHE: dict = {"at": 0.0, "prices": {}}
+_PRICES_TTL_SECONDS = 300
+
+
+def get_prices() -> dict[str, float]:
+    """USD prices for the game's deposit currencies (5-minute cache).
+
+    Returns an empty dict on any OxaPay failure so the game never breaks;
+    the frontend falls back to "$1 worth of X" text then.
+    """
+    now = time.monotonic()
+    if _PRICES_CACHE["prices"] and now - _PRICES_CACHE["at"] < _PRICES_TTL_SECONDS:
+        return _PRICES_CACHE["prices"]
+    if not settings.oxapay_merchant_api_key:
+        return {}
+    try:
+        resp = httpx.get(
+            f"{OXAPAY_API_BASE}/common/prices",
+            headers={"merchant_api_key": settings.oxapay_merchant_api_key},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data") or {}
+        prices = {}
+        for symbol in PRICE_SYMBOLS:
+            try:
+                price = float(data.get(symbol))
+            except (TypeError, ValueError):
+                continue
+            if price > 0:
+                prices[symbol] = price
+    except Exception:
+        return _PRICES_CACHE["prices"] or {}
+    if prices:
+        _PRICES_CACHE.update(at=now, prices=prices)
+    return prices
