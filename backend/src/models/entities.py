@@ -66,6 +66,12 @@ class User(Base):
     daily_bonus_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_free_crew_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_hold_fill_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Instant Hold Fill progress toward HOLD_FILL_ADS_REQUIRED ads; kept
+    # across days until the fill happens, then reset to 0.
+    hold_fill_progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hold_fill_last_ad_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     daily_extra_treasure_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Server-side harbor unlock discount earned by watching an ad:
     # bound to one map, expires, and is cleared on use.
