@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { getDepositAddressApi, getPricesApi } from '../../services/api';
+import {
+  ApiWalletHistory,
+  getDepositAddressApi,
+  getPricesApi,
+  getWalletHistoryApi,
+} from '../../services/api';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
 import { formatCooldownHMS, MIN_DEPOSIT_FOR_WITHDRAW_USDT, MIN_DEPOSIT_USDT } from '../../utils/economy';
@@ -81,12 +86,26 @@ function truncateAddress(address: string): string {
   return `${address.slice(0, 11)}…${address.slice(-9)}`;
 }
 
+function formatHistoryDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) +
+    ', ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+const EXPLORERS: Record<string, string> = {
+  BEP20: 'https://bscscan.com/tx/',
+  Polygon: 'https://polygonscan.com/tx/',
+  TON: 'https://tonviewer.com/transaction/',
+  TRC20: 'https://tronscan.org/#/transaction/',
+  Solana: 'https://solscan.io/tx/',
+};
+
 export function WalletTab({
   goldBalance,
   totalDepositedUsdt,
   dailyWithdrawLimitUsd,
   withdrawCooldownSeconds,
-  transactions,
   treasuryLedger,
   onSubmitTx,
 }: WalletTabProps) {
@@ -102,6 +121,15 @@ export function WalletTab({
   const [addressError, setAddressError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [prices, setPrices] = useState<Record<string, number>>({});
+  const [history, setHistory] = useState<ApiWalletHistory | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getWalletHistoryApi(20)
+      .then((res) => { if (!cancelled) setHistory(res); })
+      .catch(() => { if (!cancelled) setHistory({ deposits: [], withdrawals: [] }); });
+    return () => { cancelled = true; };
+  }, [mode, totalDepositedUsdt]);
 
   useEffect(() => {
     if (mode !== 'deposit') return;
@@ -461,6 +489,45 @@ useEffect(() => {
                 {latestTreasury.adminMarginUsdt.toFixed(2)} Margin
               </p>
             )}
+
+            {/* Deposit History */}
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
+                Deposit History
+              </p>
+              <div className="mt-1.5 space-y-1.5">
+                {history === null && (
+                  <p className="rounded-xl border border-amber-800/25 bg-white/55 px-3 py-2 text-center text-[11px] font-bold text-amber-900/70">
+                    Loading...
+                  </p>
+                )}
+                {history !== null && history.deposits.length === 0 && (
+                  <p className="rounded-xl border border-amber-800/25 bg-white/55 px-3 py-2 text-center text-[11px] font-bold text-amber-900/70">
+                    No deposits yet.
+                  </p>
+                )}
+                {history?.deposits.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between gap-2 rounded-xl border border-amber-800/25 bg-white/60 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[11px] font-extrabold text-amber-950">
+                        {d.currency} · {d.network}
+                      </p>
+                      <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                        {formatHistoryDate(d.created_at)} • {d.status}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="font-display text-[13px] text-emerald-800 tabular-nums">
+                        +${d.amount_usd.toFixed(2)}
+                      </p>
+                      <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                        +{Math.floor(d.gold_credited).toLocaleString()} G
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="mt-2.5 space-y-2.5">
@@ -573,6 +640,57 @@ useEffect(() => {
                 ? `COOLDOWN ${formatCooldownHMS(withdrawCooldownSeconds)}`
                 : `WITHDRAW (${withdrawGoldCost.toLocaleString()} G)`}
             </button>
+
+            {/* Withdrawal History */}
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
+                Withdrawal History
+              </p>
+              <div className="mt-1.5 space-y-1.5">
+                {history === null && (
+                  <p className="rounded-xl border border-amber-800/25 bg-white/55 px-3 py-2 text-center text-[11px] font-bold text-amber-900/70">
+                    Loading...
+                  </p>
+                )}
+                {history !== null && history.withdrawals.length === 0 && (
+                  <p className="rounded-xl border border-amber-800/25 bg-white/55 px-3 py-2 text-center text-[11px] font-bold text-amber-900/70">
+                    No withdrawals yet.
+                  </p>
+                )}
+                {history?.withdrawals.map((w) => (
+                  <div key={w.id} className="rounded-xl border border-amber-800/25 bg-white/60 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-extrabold text-amber-950">
+                          USDT · {w.network}
+                        </p>
+                        <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                          {formatHistoryDate(w.created_at)} • {w.status}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="font-display text-[13px] text-amber-950 tabular-nums">
+                          -${w.amount_usd.toFixed(2)}
+                        </p>
+                        <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                          Fee ${w.fee_usd.toFixed(2)} • Received ${w.net_received_usd.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                    {w.status === 'Completed' && w.tx_hash && EXPLORERS[w.network] && (
+                      <a
+                        href={`${EXPLORERS[w.network]}${w.tx_hash}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 block truncate font-mono text-[10px] font-bold text-cyan-800 underline"
+                      >
+                        Tx: {w.tx_hash.slice(0, 10)}…{w.tx_hash.slice(-8)}
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -588,45 +706,6 @@ useEffect(() => {
           </p>
         )}
       </div>
-
-      {/* Recent Transactions */}
-      {transactions.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="px-1 text-[10px] font-extrabold uppercase tracking-widest text-amber-100/75">
-            Recent Activity
-          </p>
-          {transactions.slice(0, 2).map((tx) => (
-            <div
-              key={tx.id}
-              className="wood-plank-dark flex min-h-[40px] items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px]"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-                    tx.type === 'deposit' ? 'bg-emerald-500/25' : 'bg-amber-400/25'
-                  }`}
-                >
-                  {tx.type === 'deposit' ? (
-                    <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <ArrowUpRight className="h-3.5 w-3.5 text-amber-300" />
-                  )}
-                </span>
-                <span className="truncate font-bold text-amber-100 capitalize">
-                  {tx.type} ({tx.network}) • {tx.status}
-                </span>
-              </div>
-              <span
-                className={`shrink-0 font-display tabular-nums ${
-                  tx.type === 'deposit' ? 'text-emerald-300' : 'text-amber-200'
-                }`}
-              >
-                {tx.type === 'deposit' ? '+' : '-'}${tx.amountUsdt.toFixed(2)}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
 
       {showDepositPopup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-6">
