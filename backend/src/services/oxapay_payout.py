@@ -113,8 +113,7 @@ def _post_payout_confirmation(db: Session, withdrawal: Withdrawal) -> None:
     text = (
         "✅ Payout completed\n"
         f"{name} received {withdrawal.net_amount_usdt or withdrawal.amount_usdt} USDT ({withdrawal.network}).\n"
-        f"Tx: {withdrawal.tx_hash}\n"
-        "All payouts: https://piratefleet.cortexflow.tech/payouts"
+        f"Tx: {withdrawal.tx_hash}"
     )
     try:
         httpx.post(
