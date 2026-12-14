@@ -236,11 +236,6 @@ export const authInitApi = (referralCode?: string | null) =>
     body: JSON.stringify({ referral_code: referralCode || null }),
   });
 
-export const devResetApi = () =>
-  apiRequest<ApiGameState>('/api/dev/reset', {
-    method: 'POST',
-  });
-
 export const unlockMapApi = (mapId: number, useDiscount = false) =>
   apiRequest<ApiGameState>(`/api/maps/${mapId}/unlock`, {
     method: 'POST',
