@@ -134,7 +134,7 @@ export function HarborsTab({
                 )}
               </div>
               <p className="truncate text-[10px] font-extrabold text-amber-900/85">
-                {dailyGold.toLocaleString()} G/day (${dailyUsdt}) • Limit ${harbor.dailyWithdrawLimitUsd}/day
+                {dailyGold.toLocaleString()} G/day (${dailyUsdt})
               </p>
             </div>
           </div>
