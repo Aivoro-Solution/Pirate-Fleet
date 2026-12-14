@@ -22,10 +22,6 @@ class DepositRequest(BaseModel):
     amount_usdt: float = Field(..., ge=1.0)
 
 
-class TonDepositVerifyRequest(BaseModel):
-    amount_usdt: float = Field(..., ge=1.0)
-
-
 class DepositAddressRequest(BaseModel):
     currency: str = Field(..., min_length=2, max_length=16)
     network: str = Field(..., min_length=2, max_length=24)
