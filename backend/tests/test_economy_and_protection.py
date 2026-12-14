@@ -464,8 +464,18 @@ def test_oxapay_webhook_signature_credit_and_duplicate(db_session, monkeypatch):
     db_session.refresh(user)
     assert float(user.gold_balance) == 50_000.0
 
+    # $1 sent, $0.98 net after OxaPay 2% fee: must credit 9,800 Gold.
+    one_dollar = dict(payload, track_id="4", amount=1.0, value=0.98,
+                      txs=[{"status": "confirmed", "tx_hash": "test-tx-4"}])
+    assert oxapay.handle_webhook(db_session, one_dollar) == {"status": "credited"}
+    db_session.refresh(user)
+    assert float(user.gold_balance) == 59_800.0
+    assert oxapay.handle_webhook(db_session, one_dollar) == {"status": "duplicate"}
+    db_session.refresh(user)
+    assert float(user.gold_balance) == 59_800.0
+
     # Below-minimum and unpaid webhooks are ignored.
-    small = dict(payload, track_id="2", value=0.5,
+    small = dict(payload, track_id="2", amount=0.5, value=0.49,
                  txs=[{"status": "confirmed", "tx_hash": "test-tx-2"}])
     assert oxapay.handle_webhook(db_session, small) == {"status": "ignored"}
     unpaid = dict(payload, track_id="3", status="Paying",
