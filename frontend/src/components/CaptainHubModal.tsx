@@ -372,10 +372,10 @@ export function CaptainHubModal({
 
               <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-amber-100/80">
                 {[
-                  { label: 'Terms', url: 'https://piratefleet.cortexflow.tech/terms' },
-                  { label: 'Privacy', url: 'https://piratefleet.cortexflow.tech/privacy' },
-                  { label: 'Refund', url: 'https://piratefleet.cortexflow.tech/refund' },
-                  { label: 'Contact', url: 'https://piratefleet.cortexflow.tech/contact' },
+                  { label: 'Terms', url: '/terms' },
+                  { label: 'Privacy', url: '/privacy' },
+                  { label: 'Refund', url: '/refund' },
+                  { label: 'Contact', url: '/contact' },
                 ].map((link, i) => (
                   <span key={link.label} className="flex items-center gap-1.5">
                     {i > 0 && <span className="text-amber-100/40">·</span>}
