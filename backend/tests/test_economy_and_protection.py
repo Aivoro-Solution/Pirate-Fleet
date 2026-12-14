@@ -87,10 +87,10 @@ def test_dual_balance_80_20_claim_and_treasury_ledger(db_session):
     assert claim.upgrade_gold_credited == pytest.approx(20.0, abs=0.01)
     assert claim.upgrade_gold_balance == pytest.approx(20.0, abs=0.01)
 
-    # Upgrade hold (cost 100): spends all 20 upgrade_gold_balance first, then 80 from gold_balance
+    # Upgrade hold (cost 1,000): spends all 20 upgrade_gold_balance first, then 980 from gold_balance
     after_hold = game_service.upgrade_hold(db_session, telegram_id=101, map_id=1, now=t1)
     assert after_hold.upgrade_gold_balance == 0.0
-    assert after_hold.gold_balance == pytest.approx(100_000.0, abs=0.02)
+    assert after_hold.gold_balance == pytest.approx(99_100.0, abs=0.02)
     assert after_hold.maps[0].hold_level == 2
     assert after_hold.maps[0].hold_capacity == 150
 
