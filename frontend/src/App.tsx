@@ -12,7 +12,12 @@ import { WalletTab } from './components/tabs/WalletTab';
 import { useBackgroundMusic } from './hooks/useBackgroundMusic';
 import { usePirateGame } from './hooks/usePirateGame';
 import { HarborScene } from './scenes/HarborScene';
-import { initTelegramApp, TelegramUserContext, triggerHaptic } from './services/telegram';
+import {
+  initTelegramApp,
+  TelegramUserContext,
+  TEST_RESET_TELEGRAM_ID,
+  triggerHaptic,
+} from './services/telegram';
 import { NavTab } from './types/game';
 import { FREE_DAILY_CLAIM_LIMIT } from './utils/economy';
 import { AppLanguage, TRANSLATIONS } from './utils/i18n';
@@ -142,6 +147,11 @@ export function App() {
           showSlideControls={activeTab === null && menuSection === null}
           onSwitchHarbor={switchHarbor}
           onSelectHarbor={selectHarbor}
+          unlockDiscountActive={
+            state.unlockDiscountMapId === activeHarbor.id &&
+            state.unlockDiscountExpiresAt !== null &&
+            state.unlockDiscountExpiresAt > nowMs
+          }
           onUnlock={unlockHarbor}
         />
 
@@ -158,6 +168,7 @@ export function App() {
           isMusicMuted={isMusicMuted}
           isMusicPlaying={isMusicPlaying}
           t={t}
+          showRestart={tgUser.id === TEST_RESET_TELEGRAM_ID}
           onToggleMusic={toggleMusic}
           onResetGame={resetGame}
         />
@@ -272,9 +283,18 @@ export function App() {
                     isBoostActive={isBoostActiveOnActiveMap}
                     nextContractExpiresAt={nextContractExpiresAt}
                     bulkHireCosts={bulkHireCosts}
+                    unlockDiscountActive={state.unlockDiscountMapId === activeHarbor.id}
+                    unlockDiscountExpiresAt={
+                      state.unlockDiscountMapId === activeHarbor.id
+                        ? state.unlockDiscountExpiresAt
+                        : null
+                    }
+                    dailyAdCount={state.dailyAdCount}
+                    adCooldownSeconds={adCooldownSeconds}
                     onSwitchHarbor={switchHarbor}
                     onSelectHarbor={selectHarbor}
                     onUnlockHarbor={unlockHarbor}
+                    onWatchDiscountAd={(harborId) => watchRewardedAd('unlock_discount', harborId)}
                     onHireCrew={hireCrew}
                     onUpgradeHold={upgradeHold}
                   />
@@ -290,6 +310,11 @@ export function App() {
                     dailyAdCount={state.dailyAdCount}
                     dailyTreasureAdCount={state.dailyTreasureAdCount}
                     dailyBoostAdCount={state.dailyBoostAdCount}
+                    dailyBonusAdCount={state.dailyBonusAdCount}
+                    dailyFreeCrewAdCount={state.dailyFreeCrewAdCount}
+                    dailyHoldFillAdCount={state.dailyHoldFillAdCount}
+                    dailyExtraTreasureAdCount={state.dailyExtraTreasureAdCount}
+                    freeCrewCount={activeProgress.freeCrewCount ?? 0}
                     adCooldownSeconds={adCooldownSeconds}
                     isBoostActiveOnActiveMap={isBoostActiveOnActiveMap}
                     boostRemainingSeconds={boostRemainingSeconds}
