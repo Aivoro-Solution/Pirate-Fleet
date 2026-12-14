@@ -26,6 +26,7 @@ from src.models.schemas import (
     PayoutsResponse,
     SupportTicketRequest,
     SupportTicketResponse,
+    UnlockMapRequest,
     WithdrawRequest,
 )
 from src.services import game_service, oxapay
@@ -135,10 +136,16 @@ def get_state(
 @router.post("/maps/{map_id}/unlock", response_model=GameStateResponse)
 def unlock_map(
     map_id: int,
+    payload: UnlockMapRequest | None = None,
     tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
     db: Session = Depends(get_db),
 ) -> GameStateResponse:
-    return game_service.unlock_map(db=db, telegram_id=tg_user.telegram_id, map_id=map_id)
+    return game_service.unlock_map(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        map_id=map_id,
+        use_discount=bool(payload and payload.use_discount),
+    )
 
 
 @router.post("/maps/{map_id}/hire", response_model=GameStateResponse)
@@ -212,7 +219,7 @@ def create_ad_session_endpoint(
 @router.get("/ads/reward", response_model=AdRewardResponse)
 def ad_reward_callback(
     userid: int | None = Query(default=None, description="telegram_id (postback mode only)"),
-    placement: str = Query(default="treasure", description="claim | treasure | boost"),
+    placement: str = Query(default="treasure", description="ad placement"),
     map_id: int | None = Query(default=None),
     transaction_id: str | None = Query(default=None),
     secret: str | None = Query(default=None),
