@@ -1,4 +1,6 @@
+import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -9,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.config.settings import settings
 from src.models.entities import (
+    AdSession,
     AdView,
     CrewContract,
     MapConfig,
@@ -1034,18 +1037,19 @@ def claim_map_loot(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
 
     if _is_free_tier_user(all_user_maps) and user.daily_claim_count >= FREE_DAILY_CLAIM_LIMIT:
+        # Only a server-issued ad credit (earned via a verified ad session)
+        # unlocks the claim. Client-supplied ad_verified/ad_token flags are
+        # ignored — they were trivially forgeable.
         if user.ad_claim_credits > 0:
             user.ad_claim_credits -= 1
         else:
-            token_ok = True if not settings.adsgram_require_token else bool(ad_token and ad_token.strip())
-            if not (ad_verified and token_ok):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail={
-                        "code": "AD_REQUIRED",
-                        "message": "Watch a rewarded AdsGram ad to claim after 5 free daily claims.",
-                    },
-                )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "AD_REQUIRED",
+                    "message": "Watch a rewarded AdsGram ad to claim after 5 free daily claims.",
+                },
+            )
 
     _settle_expired_contracts(db, user_map, map_cfg, now)
     snapshot_accrue_user_map(user_map, map_cfg, now)
@@ -1127,6 +1131,67 @@ def transfer_partner_balance(
     return build_game_state(db, user, now)
 
 
+AD_SESSION_MIN_WATCH_SECONDS = 8
+AD_SESSION_MAX_AGE_SECONDS = 600
+
+
+def create_ad_session(
+    db: Session,
+    telegram_id: int,
+    placement: str,
+    map_id: int | None = None,
+    now: datetime | None = None,
+) -> str:
+    """Issue a one-time ad-watch session token (stored hashed)."""
+    now = now or _now_utc()
+    user = _lock_user(db, telegram_id)
+    token = secrets.token_urlsafe(32)
+    db.add(
+        AdSession(
+            user_id=user.id,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            placement=placement,
+            map_id=map_id,
+            created_at=now,
+        )
+    )
+    db.commit()
+    return token
+
+
+def _redeem_ad_session(
+    db: Session, user: User, placement: str, session_token: str | None, now: datetime
+) -> None:
+    """Validate + burn an ad session: right user/placement, watched long
+    enough, not expired, never used before."""
+    if not session_token:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ad session required. Please watch the ad in the game.",
+        )
+    token_hash = hashlib.sha256(session_token.encode()).hexdigest()
+    row = db.execute(
+        select(AdSession).where(AdSession.token_hash == token_hash).with_for_update()
+    ).scalar_one_or_none()
+    if row is None or row.user_id != user.id or row.placement != placement or row.used_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or already used ad session.",
+        )
+    age = (ensure_utc(now) - ensure_utc(row.created_at)).total_seconds()
+    if age < AD_SESSION_MIN_WATCH_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ad was not watched long enough.",
+        )
+    if age > AD_SESSION_MAX_AGE_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ad session expired, please watch again.",
+        )
+    row.used_at = ensure_utc(now)
+
+
 def process_adsgram_reward(
     db: Session,
     telegram_id: int,
@@ -1134,6 +1199,8 @@ def process_adsgram_reward(
     map_id: int | None = None,
     transaction_id: str | None = None,
     secret: str | None = None,
+    session_token: str | None = None,
+    require_session: bool = True,
     now: datetime | None = None,
 ) -> AdRewardResponse:
     """
@@ -1152,6 +1219,9 @@ def process_adsgram_reward(
 
     user = _lock_user(db, telegram_id)
     _reset_daily_counters_if_needed(user, now)
+
+    if require_session:
+        _redeem_ad_session(db, user, placement, session_token, now)
 
     if transaction_id:
         dup = db.execute(
@@ -1335,6 +1405,22 @@ def request_withdrawal(
     - Requires at least $10 total confirmed deposits before any withdrawal.
     """
     now = now or _now_utc()
+    # Validate the payout address format for the chosen network, so Gold is
+    # never deducted for a payout that can never be sent.
+    addr = address.strip()
+    if network == "USDT-BEP20" and not re.fullmatch(r"0x[0-9a-fA-F]{40}", addr):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid BEP20 address. It must start with 0x and be 42 characters.",
+        )
+    if network == "USDT-TON" and not (
+        re.fullmatch(r"[UE]Q[A-Za-z0-9_-]{46}", addr)
+        or re.fullmatch(r"-?\d+:[0-9a-fA-F]{64}", addr)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid TON address. Please check and paste it again.",
+        )
     user = _lock_user(db, telegram_id)
 
     total_deposited = _total_deposited_usdt(db, user.id)
@@ -1458,7 +1544,6 @@ def get_leaderboard(
             entries.append(
                 LeaderboardEntryResponse(
                     rank=idx,
-                    telegram_id=u.telegram_id,
                     username=u.username or f"Captain_{str(u.telegram_id)[-4:]}",
                     total_gold=round(float(u.gold_balance) + float(u.upgrade_gold_balance), 2),
                     unlocked_maps=unlocked_counts.get(u.id, 1),
@@ -1531,6 +1616,12 @@ def claim_daily_streak(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Daily streak already claimed today",
         )
+    # A missed day resets the streak instead of letting it grow forever.
+    if (
+        user.daily_streak_claimed_date is not None
+        and (today_utc - user.daily_streak_claimed_date).days > 1
+    ):
+        user.daily_streak = 1
     bonus = Decimal(min(100, user.daily_streak * 15 + 10))
     user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + bonus
     user.daily_streak += 1
@@ -1603,6 +1694,7 @@ def dev_reset_user(
     now = now or _now_utc()
     user = _lock_user(db, telegram_id)
     for model in (
+        AdSession,
         QuestClaim,
         SupportTicket,
         AdView,
