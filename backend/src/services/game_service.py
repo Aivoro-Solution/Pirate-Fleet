@@ -1016,7 +1016,7 @@ def claim_map_loot(
 ) -> ClaimResponse:
     """
     Claim Hold gold under row locks:
-    - Enforces AdsGram ad gate for solo Map 1 users at >= 5 daily claims.
+    - Enforces rewarded ad gate for solo Map 1 users at >= 5 daily claims.
     - Applies 80% gold_balance / 20% upgrade_gold_balance split.
     - Triggers +50 Gold referral bonus once friend completes 3 Hold Claims, plus
       10% commission for 60 days post-signup into referrer's partner_balance.
@@ -1047,7 +1047,7 @@ def claim_map_loot(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
                     "code": "AD_REQUIRED",
-                    "message": "Watch a rewarded AdsGram ad to claim after 5 free daily claims.",
+                    "message": "Watch a rewarded ad to claim after 5 free daily claims.",
                 },
             )
 
@@ -1192,7 +1192,7 @@ def _redeem_ad_session(
     row.used_at = ensure_utc(now)
 
 
-def process_adsgram_reward(
+def process_ad_reward(
     db: Session,
     telegram_id: int,
     placement: str,
@@ -1204,15 +1204,15 @@ def process_adsgram_reward(
     now: datetime | None = None,
 ) -> AdRewardResponse:
     """
-    AdsGram server-to-server reward callback:
+    Rewarded ad reward callback:
     - Enforces max 8 total ads/day (UTC reset) and 2-minute cooldown between ads.
     - treasure: max 5/day, grants +500 Gold to upgrade_gold_balance.
     - boost: max 3/day, doubles mining speed for 1h on Maps 1 & 2 only.
     - claim: credits +1 ad_claim_credits for Map 1 free-user 6th+ claims.
     """
     now = now or _now_utc()
-    if settings.adsgram_secret and not hmac.compare_digest(secret or "", settings.adsgram_secret):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid AdsGram secret")
+    if secret is not None and not hmac.compare_digest(secret, settings.ad_postback_secret):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid ad postback secret")
 
     if placement not in ("claim", "treasure", "boost"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ad placement")
