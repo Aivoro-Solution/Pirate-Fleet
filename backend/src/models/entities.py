@@ -157,7 +157,7 @@ class TreasuryLedger(Base):
 
 
 class AdView(Base):
-    """AdsGram server-verified rewarded ad audit log."""
+    """Server-verified rewarded ad audit log."""
 
     __tablename__ = "ad_views"
 
