@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.config.settings import settings
-from src.models.entities import User, Withdrawal
+from src.models.entities import Withdrawal
 
 OXAPAY_API_BASE = "https://api.oxapay.com/v1"
 PAYOUT_CALLBACK_URL = "https://pirate-api.cortexflow.tech/api/oxapay/payout-webhook"
@@ -104,21 +104,49 @@ def get_payout_status(track_id: str) -> dict:
     return response.json().get("data") or {}
 
 
+GAME_URL = "https://piratefleet.cortexflow.tech/"
+EXPLORER_TX_URLS = {
+    "BEP20": "https://bscscan.com/tx/",
+    "TON": "https://tonviewer.com/transaction/",
+    "Polygon": "https://polygonscan.com/tx/",
+}
+
+
+def format_coins(amount_gold) -> str:
+    """1507 -> '1 507', 50000 -> '50 000' (space thousand separator)."""
+    whole = int(Decimal(str(amount_gold)).to_integral_value())
+    return f"{whole:,}".replace(",", " ")
+
+
+def payout_confirmation_text(withdrawal: Withdrawal) -> str:
+    network_label = withdrawal.network.replace("USDT-", "")
+    explorer = EXPLORER_TX_URLS.get(network_label, "")
+    tx_line = f"{explorer}{withdrawal.tx_hash}" if explorer and withdrawal.tx_hash else (withdrawal.tx_hash or "")
+    return (
+        "🎉 Payout sent!\n\n"
+        f"Amount in coins: {format_coins(withdrawal.amount_gold)}\n"
+        f"Payout method: USDT {network_label}\n\n"
+        "Blockchain transaction\n"
+        f"{tx_line}"
+    )
+
+
 def _post_payout_confirmation(db: Session, withdrawal: Withdrawal) -> None:
-    """English confirmation to @PirateFleetPayments (best-effort)."""
+    """English confirmation to @PirateFleetPayments (best-effort, no user identity)."""
     if not settings.telegram_bot_token:
         return
-    user = db.get(User, withdrawal.user_id)
-    name = f"@{user.username}" if user and user.username else "A captain"
-    text = (
-        "✅ Payout completed\n"
-        f"{name} received {withdrawal.net_amount_usdt or withdrawal.amount_usdt} USDT ({withdrawal.network}).\n"
-        f"Tx: {withdrawal.tx_hash}"
-    )
     try:
         httpx.post(
             f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
-            json={"chat_id": PAYMENTS_CHANNEL_ID, "text": text},
+            json={
+                "chat_id": PAYMENTS_CHANNEL_ID,
+                "text": payout_confirmation_text(withdrawal),
+                "reply_markup": {
+                    "inline_keyboard": [
+                        [{"text": "⚓ Enter Pirate Fleet", "web_app": {"url": GAME_URL}}]
+                    ]
+                },
+            },
             timeout=10,
         )
     except Exception:
