@@ -10,8 +10,7 @@ class Settings(BaseSettings):
     adsgram_require_token: bool = True
     allow_dev_auth: bool = True
     admin_telegram_id: int = 0
-    heleket_merchant_id: str = ""
-    heleket_payment_api_key: str = ""
+    oxapay_merchant_api_key: str = ""
     ton_deposit_wallet: str = "UQAzlLbQPqQl2SMDfQN2zOiuTu3bSxtz5ggD9WfyF0pIU298"
     ton_usdt_master: str = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs"
     ton_usdt_master_raw: str = "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe"
