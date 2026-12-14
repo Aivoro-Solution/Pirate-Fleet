@@ -1,7 +1,9 @@
 import hmac
+import json
 import re
 
 import httpx
+from fastapi.responses import PlainTextResponse
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
@@ -19,12 +21,13 @@ from src.models.schemas import (
     GameStateResponse,
     HireCrewRequest,
     LeaderboardResponse,
+    PayoutsResponse,
     SupportTicketRequest,
     TonDepositVerifyRequest,
     SupportTicketResponse,
     WithdrawRequest,
 )
-from src.services import game_service, heleket
+from src.services import game_service, oxapay
 
 router = APIRouter(prefix="/api", tags=["pirate-fleet"])
 
@@ -34,6 +37,13 @@ def _extract_client_ip(request: Request) -> str | None:
     if forwarded:
         return forwarded.split(",")[0].strip()
     return request.client.host if request.client else None
+
+
+@router.get("/payouts", response_model=PayoutsResponse)
+def public_payouts(db: Session = Depends(get_db)) -> PayoutsResponse:
+    """Public payout confirmations (no auth): completed withdrawals only,
+    masked players, no wallet addresses."""
+    return game_service.get_public_payouts(db=db, limit=50)
 
 
 @router.post("/auth/init", response_model=GameStateResponse)
@@ -242,7 +252,7 @@ def wallet_deposit_address(
     tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
     db: Session = Depends(get_db),
 ) -> DepositAddressResponse:
-    return heleket.get_or_create_deposit_address(
+    return oxapay.get_or_create_deposit_address(
         db=db,
         telegram_id=tg_user.telegram_id,
         currency=payload.currency,
@@ -250,15 +260,19 @@ def wallet_deposit_address(
     )
 
 
-@router.post("/heleket/webhook")
-async def heleket_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
+@router.post("/oxapay/webhook")
+async def oxapay_webhook(request: Request, db: Session = Depends(get_db)) -> PlainTextResponse:
+    raw_body = await request.body()
+    if not oxapay.verify_webhook_signature(raw_body, request.headers.get("hmac")):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
     try:
-        payload = await request.json()
+        payload = json.loads(raw_body)
     except Exception:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON")
-    if not isinstance(payload, dict) or not heleket.verify_webhook_signature(payload):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
-    return heleket.handle_webhook(db, payload)
+    if isinstance(payload, dict):
+        oxapay.handle_webhook(db, payload)
+    # OxaPay expects HTTP 200 with body "ok" to stop retrying.
+    return PlainTextResponse("ok")
 
 
 @router.get("/leaderboard", response_model=LeaderboardResponse)
