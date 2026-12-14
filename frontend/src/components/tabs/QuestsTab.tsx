@@ -96,7 +96,7 @@ export function QuestsTab({
       const messages: Partial<Record<AdPlacement, string>> = {
         treasure: `+${TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`,
         extra_treasure: `+${EXTRA_TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`,
-        daily_bonus: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Gold credited!`,
+        daily_bonus: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Upgrade Gold credited!`,
         boost: `2x Mining Boost active on ${activeHarbor.name} for 1h!`,
         free_crew: `+${FREE_CREW_AD_CREW} free crew on ${activeHarbor.name} for 1h!`,
         hold_fill:
@@ -216,7 +216,7 @@ export function QuestsTab({
               DAILY BONUS ({dailyBonusAdCount}/{MAX_DAILY_BONUS_ADS_PER_DAY})
             </span>
             <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
-              +{DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Gold
+              +{DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Upgrade Gold
             </span>
           </button>
 
