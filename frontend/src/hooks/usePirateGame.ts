@@ -16,6 +16,7 @@ import {
   devResetApi,
   hireCrewApi,
   transferPartnerApi,
+  createAdSessionApi,
   triggerAdsgramRewardApi,
   unlockMapApi,
   upgradeHoldApi,
@@ -749,11 +750,7 @@ export function usePirateGame(initialStartParam?: string) {
 
       triggerHaptic('success');
       if (backendConnectedRef.current) {
-        void claimMapApi(
-          harbor.id,
-          Boolean(options?.adVerified),
-          options?.adVerified ? 'web-verified-ad' : undefined
-        )
+        void claimMapApi(harbor.id)
           .then((res) => {
             setState((prev) => mapApiStateToGameState(res.state, prev));
           })
@@ -804,6 +801,21 @@ export function usePirateGame(initialStartParam?: string) {
         }
       }
 
+      // Server-issued one-time ad session: the reward is only credited
+      // when this token comes back after the ad has actually played.
+      let adSessionToken: string | undefined;
+      if (backendConnectedRef.current) {
+        try {
+          const session = await createAdSessionApi(
+            placement,
+            placement === 'boost' ? boostMapId : undefined
+          );
+          adSessionToken = session.session_token;
+        } catch {
+          return { ok: false, error: 'Ad failed to load, please try again in a moment' };
+        }
+      }
+
       const adShown = await showAdsgramAd();
       if (!adShown) {
         return { ok: false, error: 'Ad failed to load, please try again in a moment' };
@@ -813,7 +825,8 @@ export function usePirateGame(initialStartParam?: string) {
         try {
           const res = await triggerAdsgramRewardApi(
             placement,
-            placement === 'boost' ? boostMapId : undefined
+            placement === 'boost' ? boostMapId : undefined,
+            adSessionToken
           );
           setState((prev) => mapApiStateToGameState(res.state, prev));
           triggerHaptic('success');
