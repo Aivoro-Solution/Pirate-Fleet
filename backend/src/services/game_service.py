@@ -30,8 +30,6 @@ from src.models.schemas import (
     LeaderboardEntryResponse,
     LeaderboardResponse,
     MapStateResponse,
-    PayoutResponse,
-    PayoutsResponse,
     QuestStateResponse,
     ReferralFriendResponse,
     SupportTicketResponse,
@@ -2074,39 +2072,6 @@ def dev_reset_user(
     db.commit()
     return build_game_state(db, user, now)
 
-
-def mask_player_name(username: str | None, telegram_id: int) -> str:
-    """Public display name for payout confirmations — never the full identity."""
-    if username:
-        return f"{username[:2]}***"
-    return f"Captain #{str(telegram_id)[-4:]}"
-
-
-def get_public_payouts(db: Session, limit: int = 50) -> PayoutsResponse:
-    """Completed withdrawals for the public Payout Confirmations page.
-
-    Only real, completed payouts are listed. Wallet addresses are never
-    exposed; players are masked.
-    """
-    rows = db.execute(
-        select(Withdrawal, User)
-        .join(User, User.id == Withdrawal.user_id)
-        .where(Withdrawal.status == "COMPLETED")
-        .order_by(Withdrawal.completed_at.desc().nullslast(), Withdrawal.id.desc())
-        .limit(limit)
-    ).all()
-    return PayoutsResponse(
-        payouts=[
-            PayoutResponse(
-                player=mask_player_name(user.username, user.telegram_id),
-                amount_usdt=float(wd.net_amount_usdt or wd.amount_usdt),
-                network=wd.network,
-                tx_hash=wd.tx_hash,
-                date=ensure_utc(wd.completed_at or wd.created_at),
-            )
-            for wd, user in rows
-        ]
-    )
 
 
 def get_wallet_history(db: Session, telegram_id: int, limit: int = 20) -> WalletHistoryResponse:
