@@ -1,5 +1,5 @@
 export type NavTab = 'harbors' | 'quests' | 'wallet' | 'crew';
-export type WalletNetwork = 'USDT-BEP20' | 'USDT-TON';
+export type WalletNetwork = 'USDT-BEP20' | 'USDT-TON' | 'USDT-Polygon';
 
 export interface HarborConfig {
   id: number;
