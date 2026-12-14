@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     adsgram_secret: str = ""
     adsgram_require_token: bool = True
-    allow_dev_auth: bool = True
+    allow_dev_auth: bool = False  # fail closed; enable only via env for local dev
     admin_telegram_id: int = 0
     oxapay_merchant_api_key: str = ""
     telegram_webhook_secret: str = ""
