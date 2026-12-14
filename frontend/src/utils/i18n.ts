@@ -21,8 +21,6 @@ export interface TranslationBundle {
     crew: string;
   };
   hud: {
-    restart: string;
-    confirm: string;
     profile: string;
     crew: string;
     hold: string;
@@ -56,8 +54,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'CREW & REFERRALS',
     },
     hud: {
-      restart: 'RESTART',
-      confirm: 'CONFIRM?',
       profile: 'PROFILE',
       crew: 'CREW',
       hold: 'HOLD',
@@ -89,8 +85,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'क्रू और रेफरल',
     },
     hud: {
-      restart: 'रीस्टार्ट',
-      confirm: 'पक्का?',
       profile: 'प्रोफ़ाइल',
       crew: 'क्रू',
       hold: 'होल्ड',
@@ -122,8 +116,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'ЭКИПАЖ И РЕФЕРАЛЫ',
     },
     hud: {
-      restart: 'СБРОС',
-      confirm: 'ТОЧНО?',
       profile: 'ПРОФИЛЬ',
       crew: 'ЭКИПАЖ',
       hold: 'ТРЮМ',
@@ -155,8 +147,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'TRIPULACIÓN Y REFERIDOS',
     },
     hud: {
-      restart: 'REINICIAR',
-      confirm: '¿SEGURO?',
       profile: 'PERFIL',
       crew: 'CREW',
       hold: 'BODEGA',
