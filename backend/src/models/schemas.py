@@ -189,7 +189,10 @@ class GameStateResponse(BaseModel):
     daily_free_crew_ad_count: int = 0
     max_free_crew_ads_per_day: int = 2
     daily_hold_fill_ad_count: int = 0
-    max_hold_fill_ads_per_day: int = 2
+    max_hold_fill_ads_per_day: int = 1
+    hold_fill_progress: int = 0
+    hold_fill_ads_required: int = 10
+    hold_fill_cooldown_remaining_seconds: int = 0
     daily_extra_treasure_ad_count: int = 0
     max_extra_treasure_ads_per_day: int = 1
     ad_cooldown_remaining_seconds: int
@@ -226,6 +229,8 @@ class AdRewardResponse(BaseModel):
     discount_expires_at: datetime | None = None
     free_crew_added: int = 0
     free_crew_expires_at: datetime | None = None
+    hold_fill_progress: int = 0
+    hold_filled: bool = False
     ad_claim_credits: int
     daily_ad_count: int
     state: GameStateResponse
