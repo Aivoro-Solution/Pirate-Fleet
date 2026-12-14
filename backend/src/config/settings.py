@@ -11,10 +11,6 @@ class Settings(BaseSettings):
     allow_dev_auth: bool = True
     admin_telegram_id: int = 0
     oxapay_merchant_api_key: str = ""
-    ton_deposit_wallet: str = "UQAzlLbQPqQl2SMDfQN2zOiuTu3bSxtz5ggD9WfyF0pIU298"
-    ton_usdt_master: str = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs"
-    ton_usdt_master_raw: str = "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe"
-    ton_deposit_wallet_raw: str = "0:3394b6d03ea425d923037d0376cce8ae4eeddb4b1b73e60803f567f2174a4853"
     telegram_webhook_secret: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
