@@ -202,3 +202,15 @@ class LeaderboardResponse(BaseModel):
     entries: list[LeaderboardEntryResponse]
     current_user_rank: int
 
+
+
+class PayoutResponse(BaseModel):
+    player: str
+    amount_usdt: float
+    network: str
+    tx_hash: str | None
+    date: datetime
+
+
+class PayoutsResponse(BaseModel):
+    payouts: list[PayoutResponse]
