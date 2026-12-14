@@ -51,8 +51,14 @@ export interface ApiMapState {
   boost_active: boolean;
   boost_remaining_seconds: number;
   boost_eligible: boolean;
+  unlock_discount_active?: boolean;
+  discounted_unlock_cost?: number | null;
+  unlock_discount_expires_at?: string | null;
   next_contract_expires_at: string | null;
+  next_contract_quantity?: number | null;
   active_contract_count: number;
+  free_crew_count?: number;
+  free_crew_remaining_seconds?: number;
 }
 
 export interface ApiQuestState {
@@ -117,6 +123,10 @@ export interface ApiGameState {
   max_treasure_ads_per_day: number;
   daily_boost_ad_count: number;
   max_boost_ads_per_day: number;
+  daily_bonus_ad_count?: number;
+  daily_free_crew_ad_count?: number;
+  daily_hold_fill_ad_count?: number;
+  daily_extra_treasure_ad_count?: number;
   ad_cooldown_remaining_seconds: number;
   daily_streak: number;
   daily_streak_claimed_date: string | null;
@@ -142,10 +152,23 @@ export interface ApiClaimResponse {
   state: ApiGameState;
 }
 
+export type AdPlacement =
+  | 'claim'
+  | 'treasure'
+  | 'boost'
+  | 'daily_bonus'
+  | 'unlock_discount'
+  | 'free_crew'
+  | 'hold_fill'
+  | 'extra_treasure';
+
 export interface ApiAdRewardResponse {
-  placement: 'claim' | 'treasure' | 'boost';
+  placement: AdPlacement;
   reward_upgrade_gold: number;
+  reward_gold?: number;
   boost_expires_at: string | null;
+  discount_map_id?: number | null;
+  free_crew_added?: number;
   ad_claim_credits: number;
   daily_ad_count: number;
   state: ApiGameState;
@@ -213,9 +236,10 @@ export const devResetApi = () =>
     method: 'POST',
   });
 
-export const unlockMapApi = (mapId: number) =>
+export const unlockMapApi = (mapId: number, useDiscount = false) =>
   apiRequest<ApiGameState>(`/api/maps/${mapId}/unlock`, {
     method: 'POST',
+    body: JSON.stringify({ use_discount: useDiscount }),
   });
 
 export const hireCrewApi = (mapId: number, payload: { quantity?: 1 | 10 | 50; mode: 'fixed' | 'max' }) =>
@@ -241,7 +265,7 @@ export const transferPartnerApi = () =>
   });
 
 export const createAdSessionApi = (
-  placement: 'claim' | 'treasure' | 'boost',
+  placement: AdPlacement,
   mapId?: number
 ) =>
   apiRequest<{ session_token: string; min_watch_seconds: number }>('/api/ads/session', {
@@ -250,7 +274,7 @@ export const createAdSessionApi = (
   });
 
 export const triggerAdRewardApi = (
-  placement: 'claim' | 'treasure' | 'boost',
+  placement: AdPlacement,
   mapId?: number,
   sessionToken?: string
 ) => {
