@@ -122,30 +122,30 @@ def test_75_day_crew_contract_expiry_and_anti_exploit(db_session):
     assert state_exp.maps[0].active_contract_count == 0
 
 
-def test_adsgram_monetization_cooldown_and_limits(db_session):
+def test_ad_monetization_cooldown_and_limits(db_session):
     t = datetime(2026, 12, 12, 2, 0, tzinfo=timezone.utc)
     game_service.init_or_get_user(db_session, telegram_id=301, username="ad_player", now=t)
 
     # 1. Treasure ad grants +500 upgrade_gold_balance
-    r1 = game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="treasure", transaction_id="tx_ad_1", now=t
+    r1 = game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="treasure", transaction_id="tx_ad_1", now=t
     )
     assert r1.reward_upgrade_gold == 500.0
     assert r1.state.upgrade_gold_balance == 500.0
 
     # 2. 2-minute cooldown enforced
     with pytest.raises(HTTPException) as exc_cd:
-        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="treasure", now=t + timedelta(seconds=60)
+        game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="treasure", now=t + timedelta(seconds=60)
         )
     assert exc_cd.value.status_code == 429
 
     # 3. 2x Speed Boost enabled on Map 1, rejected on Map 3
     t2 = t + timedelta(minutes=3)
     with pytest.raises(HTTPException) as exc_map3:
-        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="boost", map_id=3, now=t2
+        game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="boost", map_id=3, now=t2
         )
     assert exc_map3.value.status_code == 400
 
-    r_boost = game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="boost", map_id=1, now=t2
+    r_boost = game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="boost", map_id=1, now=t2
     )
     assert r_boost.boost_expires_at is not None
     assert r_boost.state.maps[0].boost_active is True
@@ -155,10 +155,10 @@ def test_adsgram_monetization_cooldown_and_limits(db_session):
     for i in range(6):  # already watched 2, watch 6 more = 8 total
         cur_t += timedelta(minutes=3)
         placement = "treasure" if i < 4 else "boost"
-        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement=placement, map_id=1, now=cur_t
+        game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement=placement, map_id=1, now=cur_t
         )
     with pytest.raises(HTTPException) as exc_max:
-        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="claim", now=cur_t + timedelta(minutes=3)
+        game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="claim", now=cur_t + timedelta(minutes=3)
         )
     assert exc_max.value.status_code == 429
 
@@ -251,7 +251,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_init.status_code == 200
         assert r_init.json()["referral_link"] == "https://t.me/piratefleetx_bot?start=ref_7701"
 
-        # AdsGram reward requires a one-time ad session (direct call = 403)
+        # Ad reward requires a one-time ad session (direct call = 403)
         r_direct = client.get("/api/ads/reward?userid=7701&placement=treasure", headers=headers)
         assert r_direct.status_code == 403
         r_session = client.post("/api/ads/session", json={"placement": "treasure"}, headers=headers)
@@ -350,7 +350,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_ticket.json()["ticket_code"].startswith("PF-")
         assert r_ticket.json()["status"] == "OPEN"
 
-        # Initialize second user for S2S AdsGram test (avoids 2m cooldown from 7701's ad above)
+        # Initialize second user for S2S ad postback test (avoids 2m cooldown from 7701's ad above)
         r_init2 = client.post(
             "/api/auth/init",
             json={},
@@ -358,17 +358,17 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         )
         assert r_init2.status_code == 200
 
-        # Cannot spoof another userid when adsgram_secret is not configured
+        # Cannot spoof another userid when ad postback secret is not configured
         r_spoof = client.get("/api/ads/reward?userid=7702&placement=treasure", headers=headers)
         assert r_spoof.status_code == 403
 
-        # AdsGram S2S callback works without Telegram headers when adsgram_secret + userid match
+        # Ad postback callback works without Telegram headers when postback secret + userid match
         from src.config.settings import settings
 
-        old_secret = settings.adsgram_secret
+        old_secret = settings.ad_postback_secret
         old_dev_auth = settings.allow_dev_auth
         try:
-            settings.adsgram_secret = "s2s_secret_123"
+            settings.ad_postback_secret = "s2s_secret_123"
             settings.allow_dev_auth = False
 
             r_bad_secret = client.get("/api/ads/reward?userid=7702&placement=claim&secret=wrong")
@@ -380,7 +380,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
             assert r_s2s.status_code == 200
             assert r_s2s.json()["ad_claim_credits"] == 1
         finally:
-            settings.adsgram_secret = old_secret
+            settings.ad_postback_secret = old_secret
             settings.allow_dev_auth = old_dev_auth
     finally:
         app.dependency_overrides.clear()
