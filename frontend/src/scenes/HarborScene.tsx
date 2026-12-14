@@ -15,7 +15,8 @@ interface HarborSceneProps {
   showSlideControls?: boolean;
   onSwitchHarbor: (direction: -1 | 1) => void;
   onSelectHarbor: (index: number) => void;
-  onUnlock: (harborId: number) => void;
+  unlockDiscountActive?: boolean;
+  onUnlock: (harborId: number, useDiscount?: boolean) => void;
 }
 
 const slideVariants = {
@@ -44,11 +45,15 @@ export function HarborScene({
   showSlideControls = true,
   onSwitchHarbor,
   onSelectHarbor,
+  unlockDiscountActive = false,
   onUnlock,
 }: HarborSceneProps) {
   const previousHarbor = HARBORS.find((h) => h.level === harbor.level - 1);
   const isPreviousUnlocked = !previousHarbor || unlockedHarborIds.includes(previousHarbor.id);
-  const canAffordUnlock = isPreviousUnlocked && goldBalance >= harbor.unlockCost;
+  const effectiveUnlockCost = unlockDiscountActive
+    ? Math.ceil(harbor.unlockCost * 0.8)
+    : harbor.unlockCost;
+  const canAffordUnlock = isPreviousUnlocked && goldBalance >= effectiveUnlockCost;
   const maxDailyGold = harbor.maxCrew * harbor.lootPerPiratePerDay;
   const maxDailyUsdt = (maxDailyGold / 50_000).toFixed(2);
   const canSlidePrev = harborIndex > 0;
@@ -131,7 +136,7 @@ export function HarborScene({
                   Up to {maxDailyGold.toLocaleString()} G/day (${maxDailyUsdt})
                 </p>
                 <p className="mt-0.5 text-[10px] font-extrabold text-amber-100/80">
-                  Cost: {harbor.unlockCost.toLocaleString()} GOLD (${harbor.unlockUsdtValue.toFixed(2)})
+                  Cost: {effectiveUnlockCost.toLocaleString()} GOLD{unlockDiscountActive ? ' (20% OFF)' : ''}
                 </p>
                 <p className="mt-0.5 text-[10px] font-bold text-amber-100/75">
                   Max Crew: {harbor.maxCrew} • Base Hold: {harbor.baseHold.toLocaleString()} • ${harbor.dailyWithdrawLimitUsd}/day limit
@@ -141,15 +146,15 @@ export function HarborScene({
                   disabled={!canAffordUnlock}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onUnlock(harbor.id);
+                    onUnlock(harbor.id, unlockDiscountActive);
                   }}
                   className="mt-3 w-full rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-3 py-2 font-display text-xs sm:text-sm text-amber-950 shadow-md active:scale-95 transition-transform border border-amber-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {!isPreviousUnlocked && previousHarbor
                     ? `OPEN ${previousHarbor.name} (${previousHarbor.level}/6) FIRST`
                     : canAffordUnlock
-                      ? `UNLOCK FOR ${harbor.unlockCost.toLocaleString()} GOLD`
-                      : `NEED ${harbor.unlockCost.toLocaleString()} GOLD`}
+                      ? `UNLOCK FOR ${effectiveUnlockCost.toLocaleString()} GOLD`
+                      : `NEED ${effectiveUnlockCost.toLocaleString()} GOLD`}
                 </button>
               </div>
             </div>
