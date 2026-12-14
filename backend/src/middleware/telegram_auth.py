@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import time
 from dataclasses import dataclass
 from urllib.parse import parse_qsl
 from fastapi import Header, HTTPException, status
@@ -34,6 +35,19 @@ def verify_telegram_init_data(init_data: str, bot_token: str) -> AuthenticatedTe
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Telegram initData signature",
+        )
+
+    # Reject stale/replayed initData: Telegram issues a fresh auth_date on
+    # every Mini App open, so anything older than 24h is a replay.
+    try:
+        auth_date = int(parsed.get("auth_date") or 0)
+    except ValueError:
+        auth_date = 0
+    now_ts = int(time.time())
+    if not auth_date or now_ts - auth_date > 24 * 3600 or auth_date - now_ts > 300:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Telegram initData expired, please reopen the game",
         )
 
     raw_user = parsed.get("user")
