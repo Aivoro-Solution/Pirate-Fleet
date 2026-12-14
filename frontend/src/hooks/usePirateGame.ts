@@ -17,13 +17,13 @@ import {
   hireCrewApi,
   transferPartnerApi,
   createAdSessionApi,
-  triggerAdsgramRewardApi,
+  triggerAdRewardApi,
   unlockMapApi,
   upgradeHoldApi,
   withdrawUsdtApi,
 } from '../services/api';
 import { triggerHaptic } from '../services/telegram';
-import { showAdsgramAd } from '../services/adsgram';
+import { showRewardedAd } from '../services/monetag';
 import {
   CrewContractItem,
   GameState,
@@ -765,7 +765,7 @@ export function usePirateGame(initialStartParam?: string) {
     []
   );
 
-  const watchAdsGramAd = useCallback(
+  const watchRewardedAd = useCallback(
     async (
       placement: 'claim' | 'treasure' | 'boost',
       targetMapId?: number
@@ -779,7 +779,7 @@ export function usePirateGame(initialStartParam?: string) {
       const curBoostAds = current.dailyAdDate === todayUtc ? current.dailyBoostAdCount : 0;
 
       if (curTotalAds >= MAX_TOTAL_ADS_PER_DAY) {
-        return { ok: false, error: 'Daily limit of 8 AdsGram ads reached' };
+        return { ok: false, error: 'Daily limit of 8 rewarded ads reached' };
       }
       if (current.lastAdAt && clickNow - current.lastAdAt < AD_COOLDOWN_SECONDS * 1000) {
         const rem = Math.ceil((current.lastAdAt + AD_COOLDOWN_SECONDS * 1000 - clickNow) / 1000);
@@ -816,14 +816,15 @@ export function usePirateGame(initialStartParam?: string) {
         }
       }
 
-      const adShown = await showAdsgramAd();
+      const adEventId = `${placement}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const adShown = await showRewardedAd(adEventId, placement);
       if (!adShown) {
         return { ok: false, error: 'Ad failed to load, please try again in a moment' };
       }
 
       if (backendConnectedRef.current) {
         try {
-          const res = await triggerAdsgramRewardApi(
+          const res = await triggerAdRewardApi(
             placement,
             placement === 'boost' ? boostMapId : undefined,
             adSessionToken
@@ -835,7 +836,7 @@ export function usePirateGame(initialStartParam?: string) {
           if (err instanceof ApiError) {
             return { ok: false, error: err.message };
           }
-          return { ok: false, error: 'AdsGram verification failed' };
+          return { ok: false, error: 'Ad verification failed' };
         }
       }
 
@@ -1360,7 +1361,7 @@ export function usePirateGame(initialStartParam?: string) {
     isCurrentHarborUnlocked,
     holdPercent,
     claimBooty,
-    watchAdsGramAd,
+    watchRewardedAd,
     claimDailyStreak,
     switchHarbor,
     selectHarbor,
