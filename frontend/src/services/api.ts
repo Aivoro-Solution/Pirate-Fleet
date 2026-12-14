@@ -126,6 +126,9 @@ export interface ApiGameState {
   daily_bonus_ad_count?: number;
   daily_free_crew_ad_count?: number;
   daily_hold_fill_ad_count?: number;
+  hold_fill_progress?: number;
+  hold_fill_ads_required?: number;
+  hold_fill_cooldown_remaining_seconds?: number;
   daily_extra_treasure_ad_count?: number;
   ad_cooldown_remaining_seconds: number;
   daily_streak: number;
@@ -169,6 +172,8 @@ export interface ApiAdRewardResponse {
   boost_expires_at: string | null;
   discount_map_id?: number | null;
   free_crew_added?: number;
+  hold_fill_progress?: number;
+  hold_filled?: boolean;
   ad_claim_credits: number;
   daily_ad_count: number;
   state: ApiGameState;
