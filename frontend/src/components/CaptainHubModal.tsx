@@ -102,7 +102,7 @@ export function CaptainHubModal({
   const leaderboard = useMemo(() => {
     if (liveLeaderboard && liveLeaderboard.entries.length > 0) {
       return liveLeaderboard.entries.map((e) => ({
-        id: String(e.telegram_id),
+        id: `rank-${e.rank}`,
         handle: e.username.startsWith('@') ? e.username : `@${e.username}`,
         totalGold: e.total_gold,
         unlocked: e.unlocked_maps,
