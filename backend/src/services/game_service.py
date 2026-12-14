@@ -187,6 +187,72 @@ QUEST_CATALOG: list[dict] = [
         "target": 3,
         "icon": "coins",
     },
+    {
+        "id": "q_first_deposit",
+        "title": "First Deposit",
+        "description": "Make your first confirmed deposit",
+        "reward_gold": 1_000,
+        "reward_type": "gold",
+        "target": 1,
+        "icon": "wallet",
+        "category": "wallet",
+        "unit": "count",
+    },
+    {
+        "id": "q_deposit_10",
+        "title": "Deposit $10 Total",
+        "description": "Deposit a total of $10 across all deposits",
+        "reward_gold": 2_500,
+        "reward_type": "gold",
+        "target": 10,
+        "icon": "wallet",
+        "category": "wallet",
+        "unit": "usd",
+    },
+    {
+        "id": "q_deposit_50",
+        "title": "Deposit $50 Total",
+        "description": "Deposit a total of $50 across all deposits",
+        "reward_gold": 10_000,
+        "reward_type": "gold",
+        "target": 50,
+        "icon": "wallet",
+        "category": "wallet",
+        "unit": "usd",
+    },
+    {
+        "id": "q_deposits_3",
+        "title": "Make 3 Deposits",
+        "description": "Complete 3 separate confirmed deposits",
+        "reward_gold": 2_000,
+        "reward_type": "gold",
+        "target": 3,
+        "icon": "wallet",
+        "category": "wallet",
+        "unit": "count",
+    },
+    {
+        "id": "q_first_withdrawal",
+        "title": "First Withdrawal",
+        "description": "Complete your first withdrawal payout",
+        "reward_gold": 1_000,
+        "reward_type": "gold",
+        "target": 1,
+        "icon": "wallet",
+        "category": "wallet",
+        "unit": "count",
+    },
+    {
+        "id": "q_withdraw_10",
+        "title": "Withdraw $10 Total",
+        "description": "Withdraw a total of $10 in completed payouts",
+        "reward_gold": 2_500,
+        "reward_type": "gold",
+        "target": 10,
+        "icon": "wallet",
+        "category": "wallet",
+        "unit": "usd",
+    },
 ]
 
 _MAP_UNLOCK_QUEST_MAP = {
@@ -198,12 +264,60 @@ _MAP_UNLOCK_QUEST_MAP = {
 }
 
 
+def _wallet_quest_stats(db: Session, user_id: int) -> dict[str, float]:
+    """Real deposit/withdrawal totals for wallet quests.
+
+    Deposits count only confirmed wallet_transactions; withdrawals count
+    only COMPLETED payouts, so a pending request never completes a quest.
+    """
+    dep_count, dep_total = db.execute(
+        select(
+            func.count(WalletTransaction.id),
+            func.coalesce(func.sum(WalletTransaction.amount_usdt), 0),
+        ).where(
+            WalletTransaction.user_id == user_id,
+            WalletTransaction.tx_type == "deposit",
+            WalletTransaction.status == "Confirmed",
+        )
+    ).one()
+    wd_count, wd_total = db.execute(
+        select(
+            func.count(Withdrawal.id),
+            func.coalesce(func.sum(Withdrawal.amount_usdt), 0),
+        ).where(
+            Withdrawal.user_id == user_id,
+            Withdrawal.status == "COMPLETED",
+        )
+    ).one()
+    return {
+        "deposit_count": int(dep_count or 0),
+        "deposit_total_usd": float(Decimal(dep_total)),
+        "withdraw_count": int(wd_count or 0),
+        "withdraw_total_usd": float(Decimal(wd_total)),
+    }
+
+
+_WALLET_QUEST_STAT = {
+    "q_first_deposit": "deposit_count",
+    "q_deposits_3": "deposit_count",
+    "q_deposit_10": "deposit_total_usd",
+    "q_deposit_50": "deposit_total_usd",
+    "q_first_withdrawal": "withdraw_count",
+    "q_withdraw_10": "withdraw_total_usd",
+}
+
+
 def _compute_quest_progress(
     quest_id: str,
     user: User,
     user_maps: list[UserMap],
     unlocked_ids: set[int],
-) -> int:
+    wallet_stats: dict[str, float] | None = None,
+) -> float:
+    if quest_id in _WALLET_QUEST_STAT:
+        if not wallet_stats:
+            return 0
+        return wallet_stats[_WALLET_QUEST_STAT[quest_id]]
     if quest_id in _MAP_UNLOCK_QUEST_MAP:
         return 1 if _MAP_UNLOCK_QUEST_MAP[quest_id] in unlocked_ids else 0
     if quest_id in ("q1", "q_claims10"):
@@ -226,9 +340,12 @@ def _build_quest_states(
     claimed_ids = set(
         db.execute(select(QuestClaim.quest_id).where(QuestClaim.user_id == user.id)).scalars().all()
     )
+    wallet_stats = _wallet_quest_stats(db, user.id)
     items: list[QuestStateResponse] = []
     for cfg in QUEST_CATALOG:
-        raw_prog = _compute_quest_progress(cfg["id"], user, user_maps, unlocked_ids)
+        raw_prog = _compute_quest_progress(
+            cfg["id"], user, user_maps, unlocked_ids, wallet_stats
+        )
         items.append(
             QuestStateResponse(
                 id=cfg["id"],
@@ -236,10 +353,12 @@ def _build_quest_states(
                 description=cfg["description"],
                 reward_gold=float(cfg["reward_gold"]),
                 reward_type=cfg["reward_type"],
-                progress=min(cfg["target"], raw_prog),
+                progress=round(min(cfg["target"], raw_prog), 2),
                 target=cfg["target"],
                 claimed=cfg["id"] in claimed_ids,
                 icon=cfg["icon"],
+                category=cfg.get("category", "milestone"),
+                unit=cfg.get("unit", "count"),
             )
         )
     return items
@@ -1373,7 +1492,9 @@ def claim_quest(
 
     user_maps = db.execute(select(UserMap).where(UserMap.user_id == user.id)).scalars().all()
     unlocked_ids = {um.map_id for um in user_maps}
-    progress = _compute_quest_progress(quest_id, user, user_maps, unlocked_ids)
+    progress = _compute_quest_progress(
+        quest_id, user, user_maps, unlocked_ids, _wallet_quest_stats(db, user.id)
+    )
     if progress < cfg["target"]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quest requirements not met")
 
