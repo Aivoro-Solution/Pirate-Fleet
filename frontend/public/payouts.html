@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pirate Fleet &mdash; Payout Confirmations</title>
+<meta name="description" content="Pirate Fleet payout confirmations. Every completed player withdrawal is listed here with its on-chain transaction proof.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:linear-gradient(180deg,#07182b 0%,#0a2239 60%,#07182b 100%);color:#e8eef4;line-height:1.65}
+.wrap{max-width:760px;margin:0 auto;padding:32px 20px 48px}
+.brand{font-size:15px;font-weight:800;letter-spacing:.14em;color:#f5c542;text-transform:uppercase}
+h1{font-size:28px;margin:6px 0 4px;color:#fff}
+.updated{color:#9db4c6;font-size:13px;margin:0 0 24px}
+h2{font-size:18px;margin:28px 0 8px;color:#f5c542}
+p,li{font-size:15px;color:#d7e2ec}
+a{color:#38bdf8;text-decoration:none}
+a:hover{text-decoration:underline}
+.card{background:rgba(255,255,255,.05);border:1px solid rgba(245,197,66,.25);border-radius:12px;padding:16px 18px;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:#f5c542;font-size:12px;letter-spacing:.08em;text-transform:uppercase;padding:8px 6px;border-bottom:1px solid rgba(245,197,66,.35)}
+td{padding:10px 6px;border-bottom:1px solid rgba(255,255,255,.1);color:#d7e2ec;vertical-align:top}
+.tx{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
+.amount{font-weight:800;color:#fff;white-space:nowrap}
+.empty{text-align:center;padding:28px 16px;color:#9db4c6}
+footer{margin-top:40px;padding-top:18px;border-top:1px solid rgba(255,255,255,.14);font-size:14px;color:#9db4c6}
+footer a{margin-right:14px}
+@media(max-width:560px){th:nth-child(3),td:nth-child(3){display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="brand">Pirate Fleet</p>
+<h1>Payout Confirmations</h1>
+<p class="updated">Completed player withdrawals, with on-chain transaction proof.</p>
+
+<p>Every completed payout is listed below with its transaction hash, so anyone can
+verify it on the blockchain. Player names are masked for privacy and wallet
+addresses are never shown. Every completed payout is also posted in our public
+channel <a href="https://t.me/PirateFleetPayments"><strong>@PirateFleetPayments</strong></a>.</p>
+
+<div class="card">
+<div id="payouts"><p class="empty">Loading payouts&hellip;</p></div>
+</div>
+
+<h2>How Payouts Work</h2>
+<ul>
+<li>Players withdraw Gold as USDT on the TON or BEP20 network.</li>
+<li>Withdrawals unlock after at least $10 in total confirmed deposits.</li>
+<li>Minimum withdrawal is 50,000 Gold ($1.00 USDT), processed manually.</li>
+<li>Once sent, the payout appears here and in
+<a href="https://t.me/PirateFleetPayments">@PirateFleetPayments</a> with its transaction hash.</li>
+</ul>
+
+<footer>
+<a href="/terms">Terms of Service</a>
+<a href="/privacy">Privacy Policy</a>
+<a href="/refund">Refund Policy</a>
+<a href="/contact">Contact</a>
+<a href="/payouts">Payouts</a>
+<p>Pirate Fleet &mdash; Telegram Mini App game. Support: <a href="https://t.me/PirateFleetSupport">@PirateFleetSupport</a></p>
+</footer>
+</div>
+<script>
+(function () {
+  var box = document.getElementById('payouts');
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function explorerUrl(network, hash) {
+    if (!hash) return null;
+    var n = String(network || '').toUpperCase();
+    if (n.indexOf('TON') !== -1) return 'https://tonviewer.com/transaction/' + encodeURIComponent(hash);
+    if (n.indexOf('BEP20') !== -1 || n.indexOf('BSC') !== -1) return 'https://bscscan.com/tx/' + encodeURIComponent(hash);
+    if (n.indexOf('TRC20') !== -1 || n.indexOf('TRON') !== -1) return 'https://tronscan.org/#/transaction/' + encodeURIComponent(hash);
+    if (n.indexOf('POLYGON') !== -1) return 'https://polygonscan.com/tx/' + encodeURIComponent(hash);
+    if (n.indexOf('SOLANA') !== -1 || n.indexOf('SOL') !== -1) return 'https://solscan.io/tx/' + encodeURIComponent(hash);
+    return null;
+  }
+  function shortHash(h) {
+    return h.length > 18 ? h.slice(0, 10) + '…' + h.slice(-8) : h;
+  }
+  fetch('https://pirate-api.cortexflow.tech/api/payouts')
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (data) {
+      var rows = (data && data.payouts) || [];
+      if (!rows.length) {
+        box.innerHTML = '<p class="empty">No payouts yet. Completed withdrawals will appear here with transaction proof.</p>';
+        return;
+      }
+      var html = '<table><thead><tr><th>Player</th><th>Amount</th><th>Network</th><th>Date</th><th>Transaction</th></tr></thead><tbody>';
+      rows.forEach(function (p) {
+        var url = explorerUrl(p.network, p.tx_hash);
+        var tx = p.tx_hash
+          ? (url ? '<a class="tx" href="' + esc(url) + '" target="_blank" rel="noreferrer">' + esc(shortHash(p.tx_hash)) + '</a>'
+                 : '<span class="tx">' + esc(shortHash(p.tx_hash)) + '</span>')
+          : '&mdash;';
+        var date = p.date ? new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '&mdash;';
+        html += '<tr><td>' + esc(p.player) + '</td>'
+          + '<td class="amount">' + Number(p.amount_usdt).toFixed(2) + ' USDT</td>'
+          + '<td>' + esc(p.network) + '</td>'
+          + '<td>' + esc(date) + '</td>'
+          + '<td>' + tx + '</td></tr>';
+      });
+      html += '</tbody></table>';
+      box.innerHTML = html;
+    })
+    .catch(function () {
+      box.innerHTML = '<p class="empty">Payouts could not be loaded right now. Please try again in a moment, or see our public channel <a href="https://t.me/PirateFleetPayments">@PirateFleetPayments</a>.</p>';
+    });
+})();
+</script>
+</body>
+</html>
