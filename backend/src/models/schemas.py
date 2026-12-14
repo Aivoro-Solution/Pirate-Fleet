@@ -103,10 +103,12 @@ class QuestStateResponse(BaseModel):
     description: str
     reward_gold: float
     reward_type: Literal["gold", "upgrade_gold"]
-    progress: int
-    target: int
+    progress: float
+    target: float
     claimed: bool
-    icon: Literal["anchor", "coins", "compass", "users"]
+    icon: Literal["anchor", "coins", "compass", "users", "wallet"]
+    category: Literal["milestone", "wallet"] = "milestone"
+    unit: Literal["count", "usd"] = "count"
 
 
 class SupportTicketRequest(BaseModel):
