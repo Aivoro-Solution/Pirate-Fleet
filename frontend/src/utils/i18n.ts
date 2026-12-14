@@ -25,8 +25,6 @@ export interface TranslationBundle {
     crew: string;
     hold: string;
     upg: string;
-    restart: string;
-    confirm: string;
   };
   claim: {
     claimBooty: string;
@@ -60,8 +58,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'CREW',
       hold: 'HOLD',
       upg: 'UPG',
-      restart: 'RESTART',
-      confirm: 'Confirm?',
     },
     claim: {
       claimBooty: 'CLAIM BOOTY',
@@ -93,8 +89,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'क्रू',
       hold: 'होल्ड',
       upg: 'अपग्रेड',
-      restart: 'रीस्टार्ट',
-      confirm: 'पक्का?',
     },
     claim: {
       claimBooty: 'लूट क्लेम करें',
@@ -126,8 +120,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'ЭКИПАЖ',
       hold: 'ТРЮМ',
       upg: 'УЛУЧШ',
-      restart: 'СБРОС',
-      confirm: 'Точно?',
     },
     claim: {
       claimBooty: 'ЗАБРАТЬ ДОБЫЧУ',
@@ -159,8 +151,6 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
       crew: 'CREW',
       hold: 'BODEGA',
       upg: 'MEJORA',
-      restart: 'REINICIAR',
-      confirm: '¿Seguro?',
     },
     claim: {
       claimBooty: 'RECOGER BOTÍN',
