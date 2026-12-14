@@ -62,11 +62,13 @@ def test_daily_bonus_reward_limit_and_token(db_session):
             db_session, telegram_id=901, placement="daily_bonus", now=T0
         )
     assert exc.value.status_code == 403
-    assert float(_user(db_session, 901).gold_balance) == 0.0
+    assert float(_user(db_session, 901).upgrade_gold_balance) == 0.0
 
     res = _watch(db_session, 901, "daily_bonus")
-    assert res.reward_gold == 2000.0
-    assert res.state.gold_balance == 2000.0
+    assert res.reward_gold == 0.0
+    assert res.reward_upgrade_gold == 2000.0
+    assert res.state.gold_balance == 0.0
+    assert res.state.upgrade_gold_balance == 2000.0
     assert res.state.daily_bonus_ad_count == 1
 
     # Second time the same day: session issue itself is refused.
