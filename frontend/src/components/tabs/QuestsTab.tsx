@@ -1,14 +1,22 @@
-import { Anchor, CheckCircle2, Coins, Compass, Flame, Tv, Users, Wallet, Zap } from 'lucide-react';
+import { Anchor, CheckCircle2, Coins, Compass, Flame, Gift, Package, Tv, Users, Wallet, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { HarborConfig, QuestItem } from '../../types/game';
 import {
   BOOST_ELIGIBLE_MAP_IDS,
+  DAILY_BONUS_AD_REWARD_GOLD,
+  EXTRA_TREASURE_AD_REWARD_GOLD,
+  FREE_CREW_AD_CREW,
   MAX_BOOST_ADS_PER_DAY,
+  MAX_DAILY_BONUS_ADS_PER_DAY,
+  MAX_EXTRA_TREASURE_ADS_PER_DAY,
+  MAX_FREE_CREW_ADS_PER_DAY,
+  MAX_HOLD_FILL_ADS_PER_DAY,
   MAX_TOTAL_ADS_PER_DAY,
   MAX_TREASURE_ADS_PER_DAY,
   TREASURE_AD_REWARD_GOLD,
   formatCooldownHMS,
 } from '../../utils/economy';
+import { AdPlacement } from '../../services/api';
 
 interface QuestsTabProps {
   activeHarbor: HarborConfig;
@@ -19,13 +27,18 @@ interface QuestsTabProps {
   dailyAdCount: number;
   dailyTreasureAdCount: number;
   dailyBoostAdCount: number;
+  dailyBonusAdCount: number;
+  dailyFreeCrewAdCount: number;
+  dailyHoldFillAdCount: number;
+  dailyExtraTreasureAdCount: number;
+  freeCrewCount: number;
   adCooldownSeconds: number;
   isBoostActiveOnActiveMap: boolean;
   boostRemainingSeconds: number;
   onClaimQuest: (questId: string) => void;
   onClaimDailyStreak: () => Promise<boolean> | boolean;
   onWatchAd: (
-    placement: 'treasure' | 'boost',
+    placement: AdPlacement,
     mapId?: number
   ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 }
@@ -55,6 +68,11 @@ export function QuestsTab({
   dailyAdCount,
   dailyTreasureAdCount,
   dailyBoostAdCount,
+  dailyBonusAdCount,
+  dailyFreeCrewAdCount,
+  dailyHoldFillAdCount,
+  dailyExtraTreasureAdCount,
+  freeCrewCount,
   adCooldownSeconds,
   isBoostActiveOnActiveMap,
   boostRemainingSeconds,
@@ -67,15 +85,18 @@ export function QuestsTab({
   const maxAdsReached = dailyAdCount >= MAX_TOTAL_ADS_PER_DAY;
   const onCooldown = adCooldownSeconds > 0;
 
-  const handleWatch = async (placement: 'treasure' | 'boost') => {
+  const handleWatch = async (placement: AdPlacement) => {
     const res = await onWatchAd(placement, activeHarbor.id);
     if (res.ok) {
-      setAdFeedback({
-        text:
-          placement === 'treasure'
-            ? `+${TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`
-            : `2x Mining Boost active on ${activeHarbor.name} for 1h!`,
-      });
+      const messages: Partial<Record<AdPlacement, string>> = {
+        treasure: `+${TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`,
+        extra_treasure: `+${EXTRA_TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`,
+        daily_bonus: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Gold credited!`,
+        boost: `2x Mining Boost active on ${activeHarbor.name} for 1h!`,
+        free_crew: `+${FREE_CREW_AD_CREW} free crew on ${activeHarbor.name} for 1h!`,
+        hold_fill: `Hold filled on ${activeHarbor.name} — claim your Gold!`,
+      };
+      setAdFeedback({ text: messages[placement] ?? 'Reward credited!' });
     } else {
       setAdFeedback({ text: res.error ?? 'Ad unavailable', isError: true });
     }
@@ -170,6 +191,90 @@ export function QuestsTab({
                 : BOOST_ELIGIBLE_MAP_IDS.includes(activeHarbor.id)
                   ? '1h • Maps 1 & 2'
                   : 'Maps 1 & 2 only'}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {/* Daily Bonus Ad */}
+          <button
+            type="button"
+            disabled={maxAdsReached || onCooldown || dailyBonusAdCount >= MAX_DAILY_BONUS_ADS_PER_DAY}
+            onClick={() => handleWatch('daily_bonus')}
+            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
+              <Gift className="h-3 w-3 text-amber-700" />
+              DAILY BONUS ({dailyBonusAdCount}/{MAX_DAILY_BONUS_ADS_PER_DAY})
+            </span>
+            <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
+              +{DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Gold
+            </span>
+          </button>
+
+          {/* Extra Treasure Ad (after 5 Treasure Ads) */}
+          <button
+            type="button"
+            disabled={
+              maxAdsReached ||
+              onCooldown ||
+              dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY ||
+              dailyExtraTreasureAdCount >= MAX_EXTRA_TREASURE_ADS_PER_DAY
+            }
+            onClick={() => handleWatch('extra_treasure')}
+            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <span className="font-display text-[11px] text-amber-950">
+              EXTRA TREASURE ({dailyExtraTreasureAdCount}/{MAX_EXTRA_TREASURE_ADS_PER_DAY})
+            </span>
+            <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
+              {dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY
+                ? `After ${MAX_TREASURE_ADS_PER_DAY} Treasure Ads`
+                : `+${EXTRA_TREASURE_AD_REWARD_GOLD} Upgrade Gold`}
+            </span>
+          </button>
+
+          {/* Free Crew Ad */}
+          <button
+            type="button"
+            disabled={
+              !isCurrentHarborUnlocked ||
+              maxAdsReached ||
+              onCooldown ||
+              dailyFreeCrewAdCount >= MAX_FREE_CREW_ADS_PER_DAY
+            }
+            onClick={() => handleWatch('free_crew')}
+            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
+              <Users className="h-3 w-3 text-amber-700" />
+              FREE CREW ({dailyFreeCrewAdCount}/{MAX_FREE_CREW_ADS_PER_DAY})
+            </span>
+            <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
+              {freeCrewCount > 0
+                ? `+${freeCrewCount} crew active now`
+                : `+${FREE_CREW_AD_CREW} crew • 1h`}
+            </span>
+          </button>
+
+          {/* Instant Hold Fill Ad */}
+          <button
+            type="button"
+            disabled={
+              !isCurrentHarborUnlocked ||
+              maxAdsReached ||
+              onCooldown ||
+              dailyHoldFillAdCount >= MAX_HOLD_FILL_ADS_PER_DAY
+            }
+            onClick={() => handleWatch('hold_fill')}
+            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
+              <Package className="h-3 w-3 text-amber-700" />
+              INSTANT HOLD FILL ({dailyHoldFillAdCount}/{MAX_HOLD_FILL_ADS_PER_DAY})
+            </span>
+            <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
+              Fill this Hold now
             </span>
           </button>
         </div>
