@@ -95,17 +95,17 @@ def test_dual_balance_80_20_claim_and_treasury_ledger(db_session):
     assert after_hold.maps[0].hold_capacity == 150
 
 
-def test_100_day_crew_contract_expiry_and_anti_exploit(db_session):
+def test_90_day_crew_contract_expiry_and_anti_exploit(db_session):
     t0 = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
     game_service.init_or_get_user(db_session, telegram_id=201, username="contract_user", now=t0)
     game_service.deposit_usdt(db_session, telegram_id=201, network="USDT-TON", amount_usdt=1.0, now=t0)
 
-    # Hire +10 pirates on Map 1 (100-day contract), starter 10 remain permanent
+    # Hire +10 pirates on Map 1 (90-day contract), starter 10 remain permanent
     hired = game_service.hire_crew(db_session, telegram_id=201, map_id=1, quantity=10, mode="fixed", now=t0)
     assert hired.maps[0].crew_count == 20
     assert hired.maps[0].active_contract_count == 1
 
-    # Upgrade hold at day 10 -> hired pirates expire only at day 100
+    # Upgrade hold at day 10 -> hired pirates expire only at day 90
     t_mid = t0 + timedelta(days=10)
     state_mid = game_service.build_game_state(
         db_session, db_session.query(User).filter_by(telegram_id=201).one(), now=t_mid
@@ -113,8 +113,8 @@ def test_100_day_crew_contract_expiry_and_anti_exploit(db_session):
     assert state_mid.maps[0].crew_count == 20
     assert state_mid.maps[0].stored_unclaimed_gold + state_mid.maps[0].pending_gold == pytest.approx(125.0)
 
-    # Past 100 days -> hired 10 expire cleanly, leaving 10 permanent starter pirates
-    t_exp = t0 + timedelta(days=100, minutes=5)
+    # Past 90 days -> hired 10 expire cleanly, leaving 10 permanent starter pirates
+    t_exp = t0 + timedelta(days=90, minutes=5)
     state_exp = game_service.build_game_state(
         db_session, db_session.query(User).filter_by(telegram_id=201).one(), now=t_exp
     )
