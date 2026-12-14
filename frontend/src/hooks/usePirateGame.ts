@@ -13,7 +13,6 @@ import {
   claimDailyStreakApi,
   claimMapApi,
   claimQuestApi,
-  verifyTonDepositApi,
   devResetApi,
   hireCrewApi,
   transferPartnerApi,
@@ -1225,7 +1224,7 @@ export function usePirateGame(initialStartParam?: string) {
       if (type === 'deposit') {
         return {
           ok: false,
-          error: 'Deposit via TON Connect — connect your wallet and send USDT.',
+          error: 'Use the deposit address shown in the Wallet tab to deposit.',
         };
       }
 
@@ -1300,26 +1299,6 @@ export function usePirateGame(initialStartParam?: string) {
     []
   );
 
-  const verifyTonDeposit = useCallback(
-    async (amountUsdt: number): Promise<{ ok: boolean; error?: string }> => {
-      if (!backendConnectedRef.current) {
-        return { ok: false, error: 'Not connected to server, please reopen the game.' };
-      }
-      try {
-        const apiState = await verifyTonDepositApi(amountUsdt);
-        setState((prev) => mapApiStateToGameState(apiState, prev));
-        triggerHaptic('success');
-        return { ok: true };
-      } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof ApiError ? err.message : 'Deposit could not be verified',
-        };
-      }
-    },
-    []
-  );
-
   const resetGame = useCallback(() => {
     triggerHaptic('medium');
     const nowReset = Date.now();
@@ -1376,7 +1355,6 @@ export function usePirateGame(initialStartParam?: string) {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
-    verifyTonDeposit,
     resetGame,
   };
 }
