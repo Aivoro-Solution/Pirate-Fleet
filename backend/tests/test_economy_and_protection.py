@@ -471,3 +471,64 @@ def test_public_payouts_only_completed_and_masked(db_session):
     assert payout.tx_hash == "0xabc123"
     assert "secretaddress" not in payout.model_dump_json()
     assert game_service.mask_player_name("LalitSharma97", 7559134196) == "La***"
+
+
+def test_wallet_quests_progress_and_claim(db_session):
+    from decimal import Decimal as D
+    from src.models.entities import Withdrawal
+
+    t0 = datetime(2026, 12, 14, tzinfo=timezone.utc)
+    game_service.init_or_get_user(db_session, telegram_id=601, username="wallet_q", now=t0)
+
+    def quest(state, qid):
+        return next(q for q in state.quests if q.id == qid)
+
+    state = game_service.deposit_usdt(
+        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=4.2, now=t0
+    )
+    assert quest(state, "q_first_deposit").progress == 1
+    assert quest(state, "q_deposit_10").progress == 4.2
+    assert quest(state, "q_deposit_10").category == "wallet"
+    assert quest(state, "q_deposit_10").unit == "usd"
+    assert quest(state, "q_deposits_3").progress == 1
+
+    # Claim first-deposit reward once; second claim is rejected.
+    before = state.gold_balance
+    state = game_service.claim_quest(db_session, telegram_id=601, quest_id="q_first_deposit", now=t0)
+    assert state.gold_balance == before + 1_000
+    assert quest(state, "q_first_deposit").claimed is True
+    with pytest.raises(HTTPException):
+        game_service.claim_quest(db_session, telegram_id=601, quest_id="q_first_deposit", now=t0)
+
+    # $10 total not met yet.
+    with pytest.raises(HTTPException):
+        game_service.claim_quest(db_session, telegram_id=601, quest_id="q_deposit_10", now=t0)
+
+    game_service.deposit_usdt(
+        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=5.8, now=t0
+    )
+    state = game_service.deposit_usdt(
+        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=1.0, now=t0
+    )
+    assert quest(state, "q_deposit_10").progress == 10
+    assert quest(state, "q_deposits_3").progress == 3
+
+    # Pending withdrawal does not count; completed does.
+    user = db_session.query(User).filter_by(telegram_id=601).one()
+    wd = Withdrawal(user_id=user.id, amount_gold=D("500000"), amount_usdt=D("10"),
+                    network="USDT-BEP20", address="0xabc", status="PENDING")
+    db_session.add(wd)
+    db_session.commit()
+    state = game_service.build_game_state(db_session, user, t0)
+    assert quest(state, "q_first_withdrawal").progress == 0
+    assert quest(state, "q_withdraw_10").progress == 0
+    with pytest.raises(HTTPException):
+        game_service.claim_quest(db_session, telegram_id=601, quest_id="q_first_withdrawal", now=t0)
+
+    wd.status = "COMPLETED"
+    db_session.commit()
+    state = game_service.build_game_state(db_session, user, t0)
+    assert quest(state, "q_first_withdrawal").progress == 1
+    assert quest(state, "q_withdraw_10").progress == 10
+    state = game_service.claim_quest(db_session, telegram_id=601, quest_id="q_withdraw_10", now=t0)
+    assert quest(state, "q_withdraw_10").claimed is True
