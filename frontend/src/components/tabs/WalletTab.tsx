@@ -12,8 +12,6 @@ import {
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getDepositAddressApi, getPricesApi } from '../../services/api';
-import { TonConnectButton, TonConnectUIProvider, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
-import { buildUsdtTransferPayload, getSenderJettonWallet } from '../../services/ton';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
 import { formatCooldownHMS, MIN_DEPOSIT_FOR_WITHDRAW_USDT, MIN_DEPOSIT_USDT } from '../../utils/economy';
@@ -64,8 +62,6 @@ interface WalletTabProps {
     amountUsdt: number,
     address?: string
   ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
-  telegramId: number;
-  onVerifyTonDeposit: (amountUsdt: number) => Promise<{ ok: boolean; error?: string }>;
 }
 
 /** Minimum deposit in coin amount for a USD minimum, with a small buffer
@@ -85,7 +81,7 @@ function truncateAddress(address: string): string {
   return `${address.slice(0, 11)}…${address.slice(-9)}`;
 }
 
-function WalletTabInner({
+export function WalletTab({
   goldBalance,
   totalDepositedUsdt,
   dailyWithdrawLimitUsd,
@@ -93,12 +89,7 @@ function WalletTabInner({
   transactions,
   treasuryLedger,
   onSubmitTx,
-  telegramId,
-  onVerifyTonDeposit,
 }: WalletTabProps) {
-  const [tonConnectUI] = useTonConnectUI();
-  const tonAddress = useTonAddress();
-  const [depositBusy, setDepositBusy] = useState(false);
   const [mode, setMode] = useState<'deposit' | 'withdraw'>('deposit');
   const [network, setNetwork] = useState<WalletNetwork>('USDT-TON');
   const [amount, setAmount] = useState('1.5');
@@ -171,54 +162,6 @@ useEffect(() => {
   const maxWithdrawUsd = Math.floor(
     Math.min(dailyWithdrawLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
   );
-
-  const handleTonDeposit = async () => {
-    if (!tonAddress) {
-      setFeedback({ text: 'Connect your TON wallet first', isError: true });
-      return;
-    }
-    if (!Number.isFinite(parsedAmount) || parsedAmount < MIN_DEPOSIT_USDT) {
-      setFeedback({ text: 'Minimum deposit is $1.00 USDT', isError: true });
-      return;
-    }
-    setDepositBusy(true);
-    setFeedback({ text: 'Confirm the payment in your wallet...' });
-    try {
-      const jettonWallet = await getSenderJettonWallet(tonAddress);
-      await tonConnectUI.sendTransaction({
-        validUntil: Math.floor(Date.now() / 1000) + 600,
-        messages: [
-          {
-            address: jettonWallet,
-            amount: '60000000',
-            payload: buildUsdtTransferPayload(parsedAmount, telegramId, tonAddress),
-          },
-        ],
-      });
-      setFeedback({ text: 'Payment sent, verifying on blockchain...' });
-      for (let attempt = 0; attempt < 12; attempt += 1) {
-        const res = await onVerifyTonDeposit(parsedAmount);
-        if (res.ok) {
-          setFeedback({
-            text: `Deposited $${parsedAmount} (${(parsedAmount * DEPOSIT_GOLD_PER_USDT).toLocaleString()} G)`,
-          });
-          setDepositBusy(false);
-          return;
-        }
-        await new Promise((r) => window.setTimeout(r, 5000));
-      }
-      setFeedback({
-        text: 'Deposit not verified yet. Wait 1 minute and tap DEPOSIT again to check — your funds are safe.',
-        isError: true,
-      });
-    } catch (err) {
-      setFeedback({
-        text: err instanceof Error ? err.message : 'Payment cancelled or failed',
-        isError: true,
-      });
-    }
-    setDepositBusy(false);
-  };
 
   const handleSubmit = async () => {
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -509,47 +452,6 @@ useEffect(() => {
               </div>
             </div>
 
-            {/* TON Connect */}
-            <div className="rounded-2xl border border-cyan-800/25 bg-cyan-50/70 px-3 py-3">
-              <p className="text-center text-[10px] font-extrabold uppercase tracking-widest text-cyan-900">
-                Or deposit instantly with TON Connect
-              </p>
-              <div className="mt-2 flex items-center justify-center">
-                <TonConnectButton />
-              </div>
-              <label className="mt-2.5 block text-[10px] font-extrabold uppercase tracking-wider text-cyan-900/80">
-                Amount (USDT)
-              </label>
-              <div className="mt-1 flex items-stretch gap-2">
-                <input
-                  type="number"
-                  min="1"
-                  step="0.5"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="min-h-[44px] w-24 rounded-xl border border-cyan-800/30 bg-white px-2.5 text-sm font-extrabold text-amber-950 outline-none focus:border-cyan-600 tabular-nums"
-                  placeholder="USDT"
-                />
-                <button
-                  type="button"
-                  disabled={depositBusy || !tonAddress}
-                  onClick={handleTonDeposit}
-                  className="min-h-[44px] flex-1 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 px-2 font-display text-xs text-white text-outline-dark shadow active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  {depositBusy
-                    ? 'PROCESSING...'
-                    : tonAddress
-                      ? `DEPOSIT $${parsedAmount || 0} USDT (TON)`
-                      : 'CONNECT WALLET FIRST'}
-                </button>
-              </div>
-              {parsedAmount > 0 && (
-                <p className="mt-1.5 text-center text-[10px] font-bold text-cyan-900/80 tabular-nums">
-                  You receive {(parsedAmount * DEPOSIT_GOLD_PER_USDT).toLocaleString()} G
-                </p>
-              )}
-            </div>
-
             {latestTreasury && (
               <p className="text-[9px] font-extrabold text-amber-900/70 text-center tabular-nums">
                 Treasury Split (70/10/20): ${latestTreasury.prizePoolUsdt.toFixed(2)} Prize • $
@@ -757,10 +659,3 @@ useEffect(() => {
   );
 }
 
-export function WalletTab(props: WalletTabProps) {
-  return (
-    <TonConnectUIProvider manifestUrl="https://piratefleet.cortexflow.tech/tonconnect-manifest.json">
-      <WalletTabInner {...props} />
-    </TonConnectUIProvider>
-  );
-}
