@@ -280,13 +280,3 @@ class LeaderboardResponse(BaseModel):
 
 
 
-class PayoutResponse(BaseModel):
-    player: str
-    amount_usdt: float
-    network: str
-    tx_hash: str | None
-    date: datetime
-
-
-class PayoutsResponse(BaseModel):
-    payouts: list[PayoutResponse]
