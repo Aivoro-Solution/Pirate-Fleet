@@ -23,7 +23,6 @@ from src.models.schemas import (
     LeaderboardResponse,
     PayoutsResponse,
     SupportTicketRequest,
-    TonDepositVerifyRequest,
     SupportTicketResponse,
     WithdrawRequest,
 )
@@ -236,20 +235,7 @@ def wallet_deposit(
 ) -> GameStateResponse:
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Direct deposit is disabled. Send USDT via TON Connect, then verify.",
-    )
-
-
-@router.post("/wallet/deposit/ton/verify", response_model=GameStateResponse)
-def wallet_deposit_ton_verify(
-    payload: TonDepositVerifyRequest,
-    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
-    db: Session = Depends(get_db),
-) -> GameStateResponse:
-    return game_service.verify_ton_deposit(
-        db=db,
-        telegram_id=tg_user.telegram_id,
-        amount_usdt=payload.amount_usdt,
+        detail="Direct deposit is disabled. Use the deposit address shown in the Wallet tab.",
     )
 
 
