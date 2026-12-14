@@ -1,6 +1,10 @@
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import inspect, text
 
 from src.config.database import Base, SessionLocal, engine
@@ -38,7 +42,61 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Pirate Fleet API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="Pirate Fleet API",
+    version="1.0.0",
+    lifespan=lifespan,
+    # API docs only in dev; production exposes no schema to probe.
+    docs_url="/docs" if settings.allow_dev_auth else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.allow_dev_auth else None,
+)
+
+
+# --- Rate limiting (in-memory, per client IP + route bucket) ---
+# Stops scripted farming/spam bursts; normal play is far below these caps.
+_RATE_LIMITS: list[tuple[str, int, int]] = [
+    # (path prefix, max requests, window seconds)
+    ("/api/support/tickets", 5, 3600),
+    ("/api/wallet/withdraw", 10, 3600),
+    ("/api/wallet/deposit/address", 30, 3600),
+    ("/api/ads/", 60, 3600),
+    ("/api/auth/init", 60, 60),
+    ("/api/oxapay/webhook", 300, 60),
+    ("/api/telegram/webhook", 300, 60),
+    ("/api/", 600, 60),
+]
+_rate_buckets: dict[str, deque] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def rate_limit_and_security_headers(request: Request, call_next):
+    path = request.url.path
+    client_ip = (
+        request.headers.get("x-real-ip")
+        or (request.client.host if request.client else "unknown")
+    )
+    now = time.monotonic()
+    for prefix, limit, window in _RATE_LIMITS:
+        if path.startswith(prefix):
+            key = f"{prefix}|{client_ip}"
+            bucket = _rate_buckets[key]
+            while bucket and bucket[0] <= now - window:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests, please slow down."},
+                )
+            bucket.append(now)
+            break
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 app.add_middleware(
     CORSMiddleware,
