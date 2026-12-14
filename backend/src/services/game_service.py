@@ -60,6 +60,7 @@ from src.services.economy import (
     MIN_DEPOSIT_USDT,
     MIN_PARTNER_TRANSFER_GOLD,
     MIN_DEPOSIT_FOR_WITHDRAW_USDT,
+    MIN_NET_WITHDRAW_USDT,
     MIN_WITHDRAW_GOLD,
     REFERRAL_CLAIM_COMMISSION_RATE,
     REFERRAL_COMMISSION_WINDOW_DAYS,
@@ -74,6 +75,7 @@ from src.services.economy import (
     TREASURY_PRIZE_POOL_PCT,
     TREASURY_REFERRAL_POOL_PCT,
     WITHDRAW_COOLDOWN_SECONDS,
+    WITHDRAWAL_NETWORK_FEES_USDT,
     WITHDRAW_GOLD_PER_USDT,
     calc_bulk_crew_cost,
     calc_fill_duration_hours,
@@ -1655,7 +1657,7 @@ def request_withdrawal(
     now: datetime | None = None,
 ) -> GameStateResponse:
     """
-    Protected USDT withdrawal (USDT-BEP20 / USDT-TON):
+    Protected USDT withdrawal (USDT-BEP20 / USDT-TON / USDT-Polygon):
     - Uses withdrawable gold_balance only (never upgrade_gold_balance).
     - Minimum 50,000 Gold ($1.00 USDT).
     - Enforces highest unlocked map's daily_withdraw_limit_usd ($1..$25).
@@ -1666,10 +1668,13 @@ def request_withdrawal(
     # Validate the payout address format for the chosen network, so Gold is
     # never deducted for a payout that can never be sent.
     addr = address.strip()
-    if network == "USDT-BEP20" and not re.fullmatch(r"0x[0-9a-fA-F]{40}", addr):
+    if network in ("USDT-BEP20", "USDT-Polygon") and not re.fullmatch(
+        r"0x[0-9a-fA-F]{40}", addr
+    ):
+        label = "BEP20" if network == "USDT-BEP20" else "Polygon"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid BEP20 address. It must start with 0x and be 42 characters.",
+            detail=f"Invalid {label} address. It must start with 0x and be 42 characters.",
         )
     if network == "USDT-TON" and not (
         re.fullmatch(r"[UE]Q[A-Za-z0-9_-]{46}", addr)
@@ -1730,6 +1735,17 @@ def request_withdrawal(
     daily_limit_usd = max(m.daily_withdraw_limit_usd for m in maps)
 
     usdt_amount = (gold_dec / Decimal(WITHDRAW_GOLD_PER_USDT)).quantize(Decimal("0.0001"))
+    fee_usdt = WITHDRAWAL_NETWORK_FEES_USDT.get(network, Decimal("0"))
+    net_amount_usdt = usdt_amount - fee_usdt
+    if net_amount_usdt < MIN_NET_WITHDRAW_USDT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Amount too small after network fee. "
+                f"You would receive ${net_amount_usdt} after the ${fee_usdt} network fee; "
+                f"at least ${MIN_NET_WITHDRAW_USDT} must remain."
+            ),
+        )
     if usdt_amount > Decimal(daily_limit_usd):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1742,6 +1758,8 @@ def request_withdrawal(
             user_id=user.id,
             amount_gold=gold_dec,
             amount_usdt=usdt_amount,
+            fee_usdt=fee_usdt,
+            net_amount_usdt=net_amount_usdt,
             network=network,
             address=address.strip(),
             status="PENDING",
@@ -1765,6 +1783,8 @@ def request_withdrawal(
         f"💸 New withdrawal request\n"
         f"From: {username} (id {user.telegram_id})\n"
         f"Amount: ${usdt_amount} USDT ({gold_dec} Gold)\n"
+        f"Network fee: ${fee_usdt} USDT\n"
+        f"Net payout: ${net_amount_usdt} USDT\n"
         f"Network: {network}\n"
         f"Address: {address.strip()}\n"
         f"Status: PENDING — send payout manually"
@@ -2037,7 +2057,7 @@ def get_public_payouts(db: Session, limit: int = 50) -> PayoutsResponse:
         payouts=[
             PayoutResponse(
                 player=mask_player_name(user.username, user.telegram_id),
-                amount_usdt=float(wd.amount_usdt),
+                amount_usdt=float(wd.net_amount_usdt or wd.amount_usdt),
                 network=wd.network,
                 tx_hash=wd.tx_hash,
                 date=ensure_utc(wd.completed_at or wd.created_at),
