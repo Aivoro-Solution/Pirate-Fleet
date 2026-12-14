@@ -27,6 +27,7 @@ from src.models.schemas import (
     SupportTicketRequest,
     SupportTicketResponse,
     UnlockMapRequest,
+    WalletHistoryResponse,
     WithdrawRequest,
 )
 from src.services import game_service, oxapay, oxapay_payout
@@ -338,6 +339,15 @@ def get_leaderboard(
     db: Session = Depends(get_db),
 ) -> LeaderboardResponse:
     return game_service.get_leaderboard(db=db, current_telegram_id=tg_user.telegram_id, limit=limit)
+
+
+@router.get("/wallet/history", response_model=WalletHistoryResponse)
+def wallet_history(
+    limit: int = Query(default=20, ge=1, le=50),
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> WalletHistoryResponse:
+    return game_service.get_wallet_history(db=db, telegram_id=tg_user.telegram_id, limit=limit)
 
 
 @router.post("/wallet/withdraw", response_model=GameStateResponse)
