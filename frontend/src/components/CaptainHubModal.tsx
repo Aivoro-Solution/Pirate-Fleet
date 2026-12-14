@@ -492,7 +492,7 @@ export function CaptainHubModal({
                 },
                 {
                   title: '2. Deposit & Withdrawal Protection (1:5)',
-                  body: 'Deposit via USDT-BEP20 or USDT-TON at $1 = 10,000 Gold (min $1). Withdraw at 50,000 Gold = $1 (min $1). Daily limits scale from $1/day (Small Harbor) up to $25/day (El Dorado) with a 24h cooldown.',
+                  body: 'Deposit via USDT-BEP20 or USDT-TON at $1 = 10,000 Gold (min $1). Withdraw as USDT on BEP20, TON or Polygon at 50,000 Gold = $1 (min $1). Daily limits scale from $1/day (Small Harbor) up to $25/day (El Dorado) with a 24h cooldown.',
                 },
                 {
                   title: '3. Sequential Harbors, Holds & 75-Day Crew',
