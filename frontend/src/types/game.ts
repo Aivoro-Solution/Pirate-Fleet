@@ -59,7 +59,9 @@ export interface QuestItem {
   progress: number;
   target: number;
   claimed: boolean;
-  icon: 'anchor' | 'coins' | 'compass' | 'users';
+  icon: 'anchor' | 'coins' | 'compass' | 'users' | 'wallet';
+  category?: 'milestone' | 'wallet';
+  unit?: 'count' | 'usd';
 }
 
 export interface WalletTx {
