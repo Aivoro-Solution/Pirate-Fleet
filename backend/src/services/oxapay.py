@@ -163,6 +163,15 @@ def handle_webhook(db: Session, payload: dict) -> dict:
         return {"status": "ignored"}
     if amount_usd < 1:
         return {"status": "ignored"}
+    # USDT on TRC20 carries a 0.46 USDT fixed fee, so the minimum deposit
+    # there is 5 USDT (checked on the gross crypto amount, before fees).
+    if currency == "USDT" and network == "TRC20":
+        try:
+            gross_amount = float(payload.get("amount"))
+        except (TypeError, ValueError):
+            gross_amount = amount_usd
+        if gross_amount < 5:
+            return {"status": "ignored"}
 
     txs = payload.get("txs") or []
     tx_hash = None
