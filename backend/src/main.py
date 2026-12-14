@@ -23,11 +23,23 @@ def _ensure_new_user_columns() -> None:
         ("total_ad_count", "INTEGER NOT NULL DEFAULT 0"),
         ("daily_streak", "INTEGER NOT NULL DEFAULT 1"),
         ("daily_streak_claimed_date", "DATE"),
+        ("daily_bonus_ad_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("daily_free_crew_ad_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("daily_hold_fill_ad_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("daily_extra_treasure_ad_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("unlock_discount_map_id", "INTEGER"),
+        ("unlock_discount_expires_at", "TIMESTAMP WITH TIME ZONE"),
     ]
     with engine.begin() as conn:
         for col_name, col_def in migrations:
             if col_name not in existing_cols:
                 conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"))
+        if "crew_contracts" in inspector.get_table_names():
+            contract_cols = {c["name"] for c in inspector.get_columns("crew_contracts")}
+            if "kind" not in contract_cols:
+                conn.execute(
+                    text("ALTER TABLE crew_contracts ADD COLUMN kind VARCHAR(24) NOT NULL DEFAULT 'hire'")
+                )
 
 
 @asynccontextmanager
