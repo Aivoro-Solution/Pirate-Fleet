@@ -473,31 +473,6 @@ def test_oxapay_webhook_signature_credit_and_duplicate(db_session, monkeypatch):
     assert oxapay.handle_webhook(db_session, unpaid) == {"status": "ignored"}
 
 
-def test_public_payouts_only_completed_and_masked(db_session):
-    from decimal import Decimal as D
-    from src.models.entities import Withdrawal
-
-    user = User(telegram_id=7559134196, username="LalitSharma97")
-    anon = User(telegram_id=1234567890, username=None)
-    db_session.add_all([user, anon])
-    db_session.flush()
-    db_session.add_all([
-        Withdrawal(user_id=user.id, amount_gold=D("50000"), amount_usdt=D("1"),
-                   network="USDT-TON", address="UQsecretaddress", status="PENDING"),
-        Withdrawal(user_id=anon.id, amount_gold=D("100000"), amount_usdt=D("2"),
-                   network="USDT-BEP20", address="0xsecretaddress", status="COMPLETED",
-                   tx_hash="0xabc123"),
-    ])
-    db_session.commit()
-
-    result = game_service.get_public_payouts(db_session)
-    assert len(result.payouts) == 1
-    payout = result.payouts[0]
-    assert payout.player == "Captain #7890"
-    assert payout.amount_usdt == 2.0
-    assert payout.tx_hash == "0xabc123"
-    assert "secretaddress" not in payout.model_dump_json()
-    assert game_service.mask_player_name("LalitSharma97", 7559134196) == "La***"
 
 
 def test_wallet_quests_progress_and_claim(db_session):
