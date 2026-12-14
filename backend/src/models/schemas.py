@@ -36,7 +36,17 @@ class DepositAddressResponse(BaseModel):
 class WithdrawRequest(BaseModel):
     network: Literal["USDT-BEP20", "USDT-TON"]
     address: str = Field(..., min_length=6, max_length=128)
-    amount_gold: float = Field(..., ge=50_000)
+    amount_gold: float = Field(..., ge=50_000, le=100_000_000, allow_inf_nan=False)
+
+
+class AdSessionRequest(BaseModel):
+    placement: Literal["claim", "treasure", "boost"]
+    map_id: int | None = None
+
+
+class AdSessionResponse(BaseModel):
+    session_token: str
+    min_watch_seconds: int
 
 
 class ReferralFriendResponse(BaseModel):
@@ -188,7 +198,6 @@ class AdRewardResponse(BaseModel):
 
 class LeaderboardEntryResponse(BaseModel):
     rank: int
-    telegram_id: int
     username: str
     total_gold: float
     unlocked_maps: int
