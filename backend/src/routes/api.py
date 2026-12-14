@@ -370,9 +370,12 @@ def dev_reset_endpoint(
     tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
     db: Session = Depends(get_db),
 ) -> GameStateResponse:
-    if not settings.allow_dev_auth:
+    allowed_ids = {
+        int(x) for x in settings.test_reset_telegram_ids.split(",") if x.strip().isdigit()
+    }
+    if not settings.allow_dev_auth and tg_user.telegram_id not in allowed_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dev reset is disabled when ALLOW_DEV_AUTH=false",
+            detail="Reset is not available for this account.",
         )
     return game_service.dev_reset_user(db=db, telegram_id=tg_user.telegram_id)
