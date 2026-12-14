@@ -249,7 +249,7 @@ export const createAdSessionApi = (
     body: JSON.stringify({ placement, map_id: mapId ?? null }),
   });
 
-export const triggerAdsgramRewardApi = (
+export const triggerAdRewardApi = (
   placement: 'claim' | 'treasure' | 'boost',
   mapId?: number,
   sessionToken?: string
