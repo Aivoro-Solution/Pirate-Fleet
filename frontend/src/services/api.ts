@@ -268,12 +268,6 @@ export const getDepositAddressApi = (currency: string, network: string) =>
     body: JSON.stringify({ currency, network }),
   });
 
-export const verifyTonDepositApi = (amountUsdt: number) =>
-  apiRequest<ApiGameState>('/api/wallet/deposit/ton/verify', {
-    method: 'POST',
-    body: JSON.stringify({ amount_usdt: amountUsdt }),
-  });
-
 export const withdrawUsdtApi = (network: WalletNetwork, address: string, amountGold: number) =>
   apiRequest<ApiGameState>('/api/wallet/withdraw', {
     method: 'POST',
