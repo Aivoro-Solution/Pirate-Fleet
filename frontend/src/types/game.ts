@@ -48,6 +48,8 @@ export interface HarborProgress {
   storedUnclaimedGold: number;
   lastClaimedAt: number;
   boostExpiresAt: number | null;
+  freeCrewCount?: number;
+  freeCrewRemainingSeconds?: number;
 }
 
 export interface QuestItem {
@@ -107,6 +109,12 @@ export interface GameState {
   dailyAdDate: string;
   dailyTreasureAdCount: number;
   dailyBoostAdCount: number;
+  dailyBonusAdCount: number;
+  dailyFreeCrewAdCount: number;
+  dailyHoldFillAdCount: number;
+  dailyExtraTreasureAdCount: number;
+  unlockDiscountMapId: number | null;
+  unlockDiscountExpiresAt: number | null;
   lastAdAt: number | null;
   adClaimCredits: number;
   dailyStreak: number;
