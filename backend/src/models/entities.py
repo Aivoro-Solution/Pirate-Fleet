@@ -128,6 +128,8 @@ class Withdrawal(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     amount_gold: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     amount_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    fee_usdt: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    net_amount_usdt: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
     network: Mapped[str] = mapped_column(String(24), nullable=False)
     address: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
