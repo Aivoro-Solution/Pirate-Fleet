@@ -950,7 +950,7 @@ export function usePirateGame(initialStartParam?: string) {
           nextUpgrade += EXTRA_TREASURE_AD_REWARD_GOLD;
           counters.dailyExtraTreasureAdCount += 1;
         } else if (placement === 'daily_bonus') {
-          nextGold += DAILY_BONUS_AD_REWARD_GOLD;
+          nextUpgrade += DAILY_BONUS_AD_REWARD_GOLD;
           counters.dailyBonusAdCount += 1;
         } else if (placement === 'claim') {
           nextClaimCredits += 1;
