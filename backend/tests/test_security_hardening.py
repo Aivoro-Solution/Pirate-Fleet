@@ -69,23 +69,23 @@ def test_ad_reward_requires_session_and_watch_time(db_session):
     game_service.init_or_get_user(db_session, telegram_id=777, username="farmer")
     # Direct call without watching anything: rejected, no gold.
     with pytest.raises(HTTPException) as exc:
-        game_service.process_adsgram_reward(db_session, telegram_id=777, placement="treasure")
+        game_service.process_ad_reward(db_session, telegram_id=777, placement="treasure")
     assert exc.value.status_code == 403
     # Session redeemed instantly: rejected.
     token = game_service.create_ad_session(db_session, telegram_id=777, placement="treasure")
     with pytest.raises(HTTPException):
-        game_service.process_adsgram_reward(
+        game_service.process_ad_reward(
             db_session, telegram_id=777, placement="treasure", session_token=token
         )
     # After minimum watch time: credited once, reuse rejected.
     later = datetime.now(timezone.utc) + timedelta(seconds=30)
-    res = game_service.process_adsgram_reward(
+    res = game_service.process_ad_reward(
         db_session, telegram_id=777, placement="treasure",
         session_token=token, now=later,
     )
     assert res.reward_upgrade_gold == 500.0
     with pytest.raises(HTTPException):
-        game_service.process_adsgram_reward(
+        game_service.process_ad_reward(
             db_session, telegram_id=777, placement="treasure",
             session_token=token, now=later + timedelta(seconds=180),
         )
