@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     test_reset_telegram_ids: str = "7559134196"
     oxapay_merchant_api_key: str = ""
     telegram_webhook_secret: str = ""
+    # OxaPay Payout API (separate key from merchant key; set on VM only).
+    oxapay_payout_api_key: str = ""
+    # Auto-payout stays OFF until the owner explicitly enables it.
+    oxapay_auto_payout: bool = False
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     @property
