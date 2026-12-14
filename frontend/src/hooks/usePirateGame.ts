@@ -14,7 +14,6 @@ import {
   claimDailyStreakApi,
   claimMapApi,
   claimQuestApi,
-  devResetApi,
   hireCrewApi,
   transferPartnerApi,
   createAdSessionApi,
@@ -24,8 +23,6 @@ import {
   withdrawUsdtApi,
 } from '../services/api';
 import {
-  getCurrentTelegramUserId,
-  TEST_RESET_TELEGRAM_ID,
   triggerHaptic,
 } from '../services/telegram';
 import { showRewardedAd } from '../services/monetag';
@@ -152,31 +149,14 @@ function createDefaultState(nowMs: number = Date.now(), referredBy: string | nul
   };
 }
 
-const PENDING_RESET_KEY = 'pirate_fleet_pending_reset_v1';
 let inFlightBootPromise: Promise<ApiGameState> | null = null;
 
-function hasResetQueryParam(): boolean {
-  try {
-    return typeof window !== 'undefined' && window.location.search.includes('reset=1');
-  } catch {
-    return false;
-  }
-}
-
-function loadInitialState(initialStartParam?: string, forceReset = false): GameState {
+function loadInitialState(initialStartParam?: string): GameState {
   const nowMs = Date.now();
   const referredBy =
     initialStartParam && initialStartParam.startsWith('ref_') ? initialStartParam : null;
   const defaults = createDefaultState(nowMs, referredBy);
   try {
-    if (forceReset || hasResetQueryParam()) {
-      localStorage.removeItem(STORAGE_KEY);
-      sessionStorage.setItem(PENDING_RESET_KEY, '1');
-      if (typeof window !== 'undefined') {
-        window.history.replaceState({}, '', window.location.pathname);
-      }
-      return defaults;
-    }
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<GameState>;
@@ -431,10 +411,7 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
 }
 
 export function usePirateGame(initialStartParam?: string) {
-  const initialResetRef = useRef<boolean>(hasResetQueryParam());
-  const [state, setState] = useState<GameState>(() =>
-    loadInitialState(initialStartParam, initialResetRef.current)
-  );
+  const [state, setState] = useState<GameState>(() => loadInitialState(initialStartParam));
   const stateRef = useRef<GameState>(state);
   stateRef.current = state;
   const [isBackendConnected, setIsBackendConnected] = useState<boolean>(false);
@@ -442,28 +419,13 @@ export function usePirateGame(initialStartParam?: string) {
   const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  // Sync with FastAPI backend on mount; deduplicate StrictMode double-mount & honor ?reset=1
+  // Sync with FastAPI backend on mount; deduplicate StrictMode double-mount
   useEffect(() => {
     let active = true;
     const bootBackend = async () => {
       if (!inFlightBootPromise) {
         inFlightBootPromise = (async () => {
-          let apiState = await authInitApi(initialStartParam);
-          let needsReset = false;
-          try {
-            needsReset = sessionStorage.getItem(PENDING_RESET_KEY) === '1';
-            if (needsReset) sessionStorage.removeItem(PENDING_RESET_KEY);
-          } catch {
-            // Ignore sessionStorage errors
-          }
-          if (needsReset) {
-            try {
-              apiState = await devResetApi();
-            } catch {
-              // Ignore if dev reset disabled in prod
-            }
-          }
-          return apiState;
+          return authInitApi(initialStartParam);
         })().finally(() => {
           inFlightBootPromise = null;
         });
@@ -1499,27 +1461,6 @@ export function usePirateGame(initialStartParam?: string) {
     []
   );
 
-  const resetGame = useCallback(() => {
-    // Defense in depth: never clear local state for accounts the backend
-    // would reject. The RESTART button is already hidden for them.
-    if (getCurrentTelegramUserId() !== TEST_RESET_TELEGRAM_ID) return;
-    triggerHaptic('medium');
-    const nowReset = Date.now();
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    setSlideDirection(-1);
-    setNowMs(nowReset);
-    setState(createDefaultState(nowReset, stateRef.current.referredBy));
-    if (backendConnectedRef.current) {
-      void devResetApi()
-        .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
-        .catch(() => {});
-    }
-  }, []);
-
   return {
     state,
     isBackendConnected,
@@ -1559,6 +1500,5 @@ export function usePirateGame(initialStartParam?: string) {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
-    resetGame,
   };
 }
