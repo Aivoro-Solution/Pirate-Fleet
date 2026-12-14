@@ -418,7 +418,7 @@ export function CaptainHubModal({
                   className="w-full rounded-lg border border-amber-900 bg-amber-950/75 px-2.5 py-1.5 text-xs font-bold text-amber-100 outline-none"
                 >
                   <option>Deposit / Withdraw</option>
-                  <option>AdsGram Rewards</option>
+                  <option>Ad Rewards</option>
                   <option>Referral / Partner Bonus</option>
                   <option>Bug Report</option>
                 </select>
@@ -499,7 +499,7 @@ export function CaptainHubModal({
                   body: 'Unlock Maps 1 → 6 in order. Cargo Hold upgrades Lv. 1–10 add +25% capacity (+50% cost, rounded to 25). Map 1’s 10 starter pirates are permanent; hired pirates work for 75 days.',
                 },
                 {
-                  title: '4. AdsGram Rewards & Fair-Play Limits',
+                  title: '4. Ad Rewards & Fair-Play Limits',
                   body: 'Solo Map 1 players get 5 free claims/UTC day (6th+ needs a rewarded ad). Watch Treasure Ads (+40 Upgrade Gold, 5/day) and 2x Boost Ads (1h on Maps 1–2, 3/day). Max 8 ads/day with 2m cooldown.',
                 },
                 {
