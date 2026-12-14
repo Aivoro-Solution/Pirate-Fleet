@@ -127,29 +127,25 @@ def test_adsgram_monetization_cooldown_and_limits(db_session):
     game_service.init_or_get_user(db_session, telegram_id=301, username="ad_player", now=t)
 
     # 1. Treasure ad grants +500 upgrade_gold_balance
-    r1 = game_service.process_adsgram_reward(
-        db_session, telegram_id=301, placement="treasure", transaction_id="tx_ad_1", now=t
+    r1 = game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="treasure", transaction_id="tx_ad_1", now=t
     )
     assert r1.reward_upgrade_gold == 500.0
     assert r1.state.upgrade_gold_balance == 500.0
 
     # 2. 2-minute cooldown enforced
     with pytest.raises(HTTPException) as exc_cd:
-        game_service.process_adsgram_reward(
-            db_session, telegram_id=301, placement="treasure", now=t + timedelta(seconds=60)
+        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="treasure", now=t + timedelta(seconds=60)
         )
     assert exc_cd.value.status_code == 429
 
     # 3. 2x Speed Boost enabled on Map 1, rejected on Map 3
     t2 = t + timedelta(minutes=3)
     with pytest.raises(HTTPException) as exc_map3:
-        game_service.process_adsgram_reward(
-            db_session, telegram_id=301, placement="boost", map_id=3, now=t2
+        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="boost", map_id=3, now=t2
         )
     assert exc_map3.value.status_code == 400
 
-    r_boost = game_service.process_adsgram_reward(
-        db_session, telegram_id=301, placement="boost", map_id=1, now=t2
+    r_boost = game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="boost", map_id=1, now=t2
     )
     assert r_boost.boost_expires_at is not None
     assert r_boost.state.maps[0].boost_active is True
@@ -159,12 +155,10 @@ def test_adsgram_monetization_cooldown_and_limits(db_session):
     for i in range(6):  # already watched 2, watch 6 more = 8 total
         cur_t += timedelta(minutes=3)
         placement = "treasure" if i < 4 else "boost"
-        game_service.process_adsgram_reward(
-            db_session, telegram_id=301, placement=placement, map_id=1, now=cur_t
+        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement=placement, map_id=1, now=cur_t
         )
     with pytest.raises(HTTPException) as exc_max:
-        game_service.process_adsgram_reward(
-            db_session, telegram_id=301, placement="claim", now=cur_t + timedelta(minutes=3)
+        game_service.process_adsgram_reward(db_session, require_session=False, telegram_id=301, placement="claim", now=cur_t + timedelta(minutes=3)
         )
     assert exc_max.value.status_code == 429
 
@@ -248,6 +242,8 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
             s.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    from src.config.settings import settings as _settings
+    _settings.allow_dev_auth = True
     client = TestClient(app)
     headers = {"X-Telegram-User-Id": "7701", "X-Telegram-Username": "cap_jack"}
     try:
@@ -255,9 +251,33 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_init.status_code == 200
         assert r_init.json()["referral_link"] == "https://t.me/piratefleetx_bot?start=ref_7701"
 
-        # AdsGram reward callback
-        r_ad = client.get("/api/ads/reward?userid=7701&placement=treasure", headers=headers)
+        # AdsGram reward requires a one-time ad session (direct call = 403)
+        r_direct = client.get("/api/ads/reward?userid=7701&placement=treasure", headers=headers)
+        assert r_direct.status_code == 403
+        r_session = client.post("/api/ads/session", json={"placement": "treasure"}, headers=headers)
+        assert r_session.status_code == 200
+        _tok = r_session.json()["session_token"]
+        # Too-fast redemption (ad not watched) is rejected
+        r_fast = client.get(
+            f"/api/ads/reward?userid=7701&placement=treasure&session_token={_tok}", headers=headers
+        )
+        assert r_fast.status_code == 403
+        # Backdate the session past the minimum watch time, then redeem
+        from datetime import timedelta as _td
+        from src.models.entities import AdSession as _AdSession
+        _s2 = Session()
+        _row = _s2.query(_AdSession).one()
+        _row.created_at = _row.created_at - _td(seconds=30)
+        _s2.commit(); _s2.close()
+        r_ad = client.get(
+            f"/api/ads/reward?userid=7701&placement=treasure&session_token={_tok}", headers=headers
+        )
         assert r_ad.status_code == 200
+        # Same token cannot be redeemed twice
+        r_reuse = client.get(
+            f"/api/ads/reward?userid=7701&placement=treasure&session_token={_tok}", headers=headers
+        )
+        assert r_reuse.status_code == 403
         assert r_ad.json()["state"]["upgrade_gold_balance"] == 500.0
 
         # Direct deposit endpoint is closed (TON Connect verify only)
@@ -279,7 +299,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         # Withdraw $1 (50,000 Gold) on USDT-BEP20 -> succeeds; second within 24h -> 429
         r_w1 = client.post(
             "/api/wallet/withdraw",
-            json={"network": "USDT-BEP20", "address": "0xPirateWallet1234", "amount_gold": 50_000},
+            json={"network": "USDT-BEP20", "address": "0x" + "1" * 40, "amount_gold": 50_000},
             headers=headers,
         )
         assert r_w1.status_code == 200
@@ -287,7 +307,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
 
         r_w2 = client.post(
             "/api/wallet/withdraw",
-            json={"network": "USDT-TON", "address": "UQB8xPirateWallet", "amount_gold": 50_000},
+            json={"network": "USDT-TON", "address": "UQ" + "A" * 46, "amount_gold": 50_000},
             headers=headers,
         )
         assert r_w2.status_code == 429
@@ -374,7 +394,7 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
     with pytest.raises(HTTPException) as exc:
         game_service.request_withdrawal(
             db_session, telegram_id=424242, network="USDT-BEP20",
-            address="0x1234567890abcdef", amount_gold=50_000,
+            address="0x" + "2" * 40, amount_gold=50_000,
         )
     assert exc.value.status_code == 403
     assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
@@ -383,7 +403,7 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
     with pytest.raises(HTTPException) as exc:
         game_service.request_withdrawal(
             db_session, telegram_id=424242, network="USDT-BEP20",
-            address="0x1234567890abcdef", amount_gold=50_000,
+            address="0x" + "2" * 40, amount_gold=50_000,
         )
     assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
 
@@ -391,7 +411,7 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
     assert state.total_deposited_usdt == 10
     state = game_service.request_withdrawal(
         db_session, telegram_id=424242, network="USDT-BEP20",
-        address="0x1234567890abcdef", amount_gold=50_000,
+        address="0x" + "2" * 40, amount_gold=50_000,
     )
     assert state.transactions[0].tx_type == "withdraw"
 
@@ -409,6 +429,13 @@ def test_oxapay_webhook_signature_credit_and_duplicate(db_session, monkeypatch):
     monkeypatch.setattr(game_service, "_notify_admin", lambda text: None)
 
     game_service.init_or_get_user(db_session, telegram_id=515151, username="oxapay_test")
+    from src.models.entities import DepositAddress
+    _u = db_session.query(User).filter_by(telegram_id=515151).one()
+    db_session.add(DepositAddress(
+        user_id=_u.id, currency="USDT", network="BEP20",
+        address="0x" + "a" * 40, order_id="pf_515151_USDT_BEP20",
+    ))
+    db_session.commit()
     payload = {
         "track_id": "151811887",
         "status": "Paid",
