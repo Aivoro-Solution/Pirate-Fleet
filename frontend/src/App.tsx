@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Tv, X } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { CaptainHubModal, CaptainMenuSection } from './components/CaptainHubModal';
 import { ClaimBootyButton } from './components/ClaimBootyButton';
@@ -8,9 +8,7 @@ import { TopHud } from './components/TopHud';
 import { CrewTab } from './components/tabs/CrewTab';
 import { HarborsTab } from './components/tabs/HarborsTab';
 import { QuestsTab } from './components/tabs/QuestsTab';
-const WalletTab = lazy(() =>
-  import('./components/tabs/WalletTab').then((m) => ({ default: m.WalletTab }))
-);
+import { WalletTab } from './components/tabs/WalletTab';
 import { useBackgroundMusic } from './hooks/useBackgroundMusic';
 import { usePirateGame } from './hooks/usePirateGame';
 import { HarborScene } from './scenes/HarborScene';
@@ -79,8 +77,6 @@ export function App() {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
-    verifyTonDeposit,
-    resetGame,
   } = usePirateGame(tgUser.startParam);
 
   useEffect(() => {
@@ -121,13 +117,6 @@ export function App() {
     setMenuSection((prev) => (prev ? null : 'profile'));
   };
 
-  const handleResetGame = () => {
-    setActiveTab(null);
-    setShowAdGate(false);
-    setMenuSection(null);
-    resetGame();
-  };
-
   const handleCompleteRewardedAd = async () => {
     const adRes = await watchAdsGramAd('claim', activeHarbor.id);
     if (adRes.ok || state.adClaimCredits > 0) {
@@ -155,7 +144,7 @@ export function App() {
           onUnlock={unlockHarbor}
         />
 
-        {/* Top HUD: Dual Balances, USDT Equivalent, Total Hourly Rate & Restart */}
+        {/* Top HUD: Dual Balances, USDT Equivalent & Total Hourly Rate */}
         <TopHud
           harbor={activeHarbor}
           goldBalance={state.goldBalance}
@@ -169,7 +158,6 @@ export function App() {
           isMusicPlaying={isMusicPlaying}
           t={t}
           onToggleMusic={toggleMusic}
-          onResetGame={handleResetGame}
         />
 
         {/* Captain's Log Modal: Profile, Ranking, Contacts, Language & User Guide */}
@@ -310,7 +298,6 @@ export function App() {
                 )}
 
                 {activeTab === 'wallet' && (
-                  <Suspense fallback={null}>
                   <WalletTab
                     goldBalance={state.goldBalance}
                     totalDepositedUsdt={state.totalDepositedUsdt}
@@ -319,10 +306,7 @@ export function App() {
                     transactions={state.transactions}
                     treasuryLedger={state.treasuryLedger}
                     onSubmitTx={submitWalletTx}
-                    telegramId={tgUser.id}
-                    onVerifyTonDeposit={verifyTonDeposit}
                   />
-                  </Suspense>
                 )}
 
                 {activeTab === 'crew' && (
