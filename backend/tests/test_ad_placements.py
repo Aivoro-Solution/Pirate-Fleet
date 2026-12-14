@@ -138,7 +138,7 @@ def test_free_crew_adds_20_for_one_hour_and_expires(db_session):
     assert exc.value.status_code == 429
 
 
-def test_hold_fill_fills_to_capacity_never_above(db_session):
+def test_hold_fill_needs_10_ads_then_fills_once_per_day(db_session):
     game_service.init_or_get_user(db_session, telegram_id=904, username="hold", now=T0)
     user = _user(db_session, 904)
     um = db_session.query(UserMap).filter_by(user_id=user.id, map_id=1).one()
@@ -146,17 +146,79 @@ def test_hold_fill_fills_to_capacity_never_above(db_session):
     um.last_claimed_at = T0
     db_session.commit()
 
-    res = _watch(db_session, 904, "hold_fill", map_id=1)
+    # No session token: rejected, progress does not move.
+    with pytest.raises(HTTPException) as exc:
+        game_service.process_ad_reward(
+            db_session, telegram_id=904, placement="hold_fill", map_id=1, now=T0
+        )
+    assert exc.value.status_code == 403
+    assert _user(db_session, 904).hold_fill_progress == 0
+
+    # Ads 1-9 only build progress; the Hold is not filled yet.
+    now = T0
+    for i in range(1, 10):
+        res = _watch(db_session, 904, "hold_fill", map_id=1, now=now)
+        assert res.hold_fill_progress == i
+        assert res.hold_filled is False
+        assert res.state.maps[0].total_claimable_gold < res.state.maps[0].hold_capacity
+        # Hold Fill ads do not eat into the 8/day rewarded-ad cap.
+        assert res.state.daily_ad_count == 0
+        now = now + timedelta(seconds=60)
+
+    # 10th ad fills the current Hold to capacity (never above) and
+    # resets progress; one fill per day.
+    res = _watch(db_session, 904, "hold_fill", map_id=1, now=now)
+    assert res.hold_filled is True
+    assert res.hold_fill_progress == 0
     map_state = res.state.maps[0]
     assert map_state.total_claimable_gold == map_state.hold_capacity
     assert res.state.daily_hold_fill_ad_count == 1
 
-    # Already full: session issue refused so the ad is not wasted.
-    later = T0 + timedelta(minutes=5)
-    with pytest.raises(HTTPException):
+    # Already filled today: session issue refused so no ad is wasted.
+    later = now + timedelta(minutes=5)
+    with pytest.raises(HTTPException) as exc:
         game_service.create_ad_session(
             db_session, telegram_id=904, placement="hold_fill", map_id=1, now=later
         )
+    assert exc.value.status_code == 429
+
+
+def test_hold_fill_10_second_cooldown_and_progress_kept(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=907, username="cool", now=T0)
+    res = _watch(db_session, 907, "hold_fill", map_id=1, now=T0)
+    assert res.hold_fill_progress == 1
+    # Reward landed at T0+30s; 9s later the next session is refused...
+    with pytest.raises(HTTPException) as exc:
+        game_service.create_ad_session(
+            db_session, telegram_id=907, placement="hold_fill", map_id=1,
+            now=T0 + timedelta(seconds=39),
+        )
+    assert exc.value.status_code == 429
+    # ...and 11s later it is allowed.
+    token = game_service.create_ad_session(
+        db_session, telegram_id=907, placement="hold_fill", map_id=1,
+        now=T0 + timedelta(seconds=41),
+    )
+    assert token
+    # Progress survives into the next day (only the fill is daily).
+    user = _user(db_session, 907)
+    state = game_service.build_game_state(db_session, user, T0 + timedelta(days=1))
+    assert state.hold_fill_progress == 1
+    assert state.daily_hold_fill_ad_count == 0
+
+
+def test_hold_fill_refused_when_hold_already_full(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=908, username="full", now=T0)
+    user = _user(db_session, 908)
+    um = db_session.query(UserMap).filter_by(user_id=user.id, map_id=1).one()
+    um.stored_unclaimed_gold = Decimal("100000")
+    um.last_claimed_at = T0
+    db_session.commit()
+    with pytest.raises(HTTPException) as exc:
+        game_service.create_ad_session(
+            db_session, telegram_id=908, placement="hold_fill", map_id=1, now=T0
+        )
+    assert exc.value.status_code == 400
 
 
 def test_unlock_discount_server_side_one_time(db_session):
