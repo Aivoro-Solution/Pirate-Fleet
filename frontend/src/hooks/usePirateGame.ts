@@ -7,6 +7,7 @@ import {
   INITIAL_TREASURY_LEDGER,
 } from '../data/harbors';
 import {
+  AdPlacement,
   ApiError,
   ApiGameState,
   authInitApi,
@@ -22,7 +23,11 @@ import {
   upgradeHoldApi,
   withdrawUsdtApi,
 } from '../services/api';
-import { triggerHaptic } from '../services/telegram';
+import {
+  getCurrentTelegramUserId,
+  TEST_RESET_TELEGRAM_ID,
+  triggerHaptic,
+} from '../services/telegram';
 import { showRewardedAd } from '../services/monetag';
 import {
   CrewContractItem,
@@ -43,8 +48,15 @@ import {
   calcLootRatePerSec,
   calcMaxAffordableCrew,
   CREW_CONTRACT_DAYS,
+  DAILY_BONUS_AD_REWARD_GOLD,
+  EXTRA_TREASURE_AD_REWARD_GOLD,
+  FREE_CREW_AD_CREW,
   FREE_DAILY_CLAIM_LIMIT,
   MAX_BOOST_ADS_PER_DAY,
+  MAX_DAILY_BONUS_ADS_PER_DAY,
+  MAX_EXTRA_TREASURE_ADS_PER_DAY,
+  MAX_FREE_CREW_ADS_PER_DAY,
+  MAX_HOLD_FILL_ADS_PER_DAY,
   MAX_HOLD_LEVEL,
   MAX_TOTAL_ADS_PER_DAY,
   MAX_TREASURE_ADS_PER_DAY,
@@ -53,6 +65,7 @@ import {
   splitClaim8020,
   splitSpendBalances,
   TREASURE_AD_REWARD_GOLD,
+  UNLOCK_DISCOUNT_RATE,
   WITHDRAW_COOLDOWN_SECONDS,
   WITHDRAW_GOLD_PER_USDT,
 } from '../utils/economy';
@@ -114,6 +127,12 @@ function createDefaultState(nowMs: number = Date.now(), referredBy: string | nul
     dailyAdDate: todayUtc,
     dailyTreasureAdCount: 0,
     dailyBoostAdCount: 0,
+    dailyBonusAdCount: 0,
+    dailyFreeCrewAdCount: 0,
+    dailyHoldFillAdCount: 0,
+    dailyExtraTreasureAdCount: 0,
+    unlockDiscountMapId: null,
+    unlockDiscountExpiresAt: null,
     lastAdAt: null,
     adClaimCredits: 0,
     dailyStreak: 1,
@@ -184,6 +203,18 @@ function loadInitialState(initialStartParam?: string, forceReset = false): GameS
       dailyAdDate: todayUtc,
       dailyTreasureAdCount: sameAdDay ? (parsed.dailyTreasureAdCount ?? 0) : 0,
       dailyBoostAdCount: sameAdDay ? (parsed.dailyBoostAdCount ?? 0) : 0,
+      dailyBonusAdCount: sameAdDay ? (parsed.dailyBonusAdCount ?? 0) : 0,
+      dailyFreeCrewAdCount: sameAdDay ? (parsed.dailyFreeCrewAdCount ?? 0) : 0,
+      dailyHoldFillAdCount: sameAdDay ? (parsed.dailyHoldFillAdCount ?? 0) : 0,
+      dailyExtraTreasureAdCount: sameAdDay ? (parsed.dailyExtraTreasureAdCount ?? 0) : 0,
+      unlockDiscountMapId:
+        parsed.unlockDiscountExpiresAt && parsed.unlockDiscountExpiresAt > nowMs
+          ? (parsed.unlockDiscountMapId ?? null)
+          : null,
+      unlockDiscountExpiresAt:
+        parsed.unlockDiscountExpiresAt && parsed.unlockDiscountExpiresAt > nowMs
+          ? parsed.unlockDiscountExpiresAt
+          : null,
       harborProgress: mergedProgress,
       crewContracts: parsed.crewContracts?.length ? parsed.crewContracts : defaults.crewContracts,
       quests: mergedQuests,
@@ -293,6 +324,8 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
         m.boost_active && m.boost_remaining_seconds > 0
           ? nowMs + m.boost_remaining_seconds * 1000
           : null,
+      freeCrewCount: m.free_crew_count ?? 0,
+      freeCrewRemainingSeconds: m.free_crew_remaining_seconds ?? 0,
     };
     if (m.next_contract_expires_at && m.active_contract_count > 0) {
       const expMs = Date.parse(m.next_contract_expires_at);
@@ -300,7 +333,7 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
         crewContracts.push({
           id: `api-contract-${h.id}`,
           mapId: h.id,
-          quantity: Math.max(1, m.crew_count - h.initialCrew),
+          quantity: Math.max(1, m.next_contract_quantity ?? m.crew_count - h.initialCrew),
           isPermanent: false,
           hiredAt: expMs - CREW_CONTRACT_DAYS * 86_400 * 1000,
           expiresAt: expMs,
@@ -324,6 +357,17 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
     dailyAdDate: todayUtc,
     dailyTreasureAdCount: api.daily_treasure_ad_count,
     dailyBoostAdCount: api.daily_boost_ad_count,
+    dailyBonusAdCount: api.daily_bonus_ad_count ?? 0,
+    dailyFreeCrewAdCount: api.daily_free_crew_ad_count ?? 0,
+    dailyHoldFillAdCount: api.daily_hold_fill_ad_count ?? 0,
+    dailyExtraTreasureAdCount: api.daily_extra_treasure_ad_count ?? 0,
+    unlockDiscountMapId:
+      api.maps.find((m) => m.unlock_discount_active)?.id ?? null,
+    unlockDiscountExpiresAt: (() => {
+      const exp = api.maps.find((m) => m.unlock_discount_active)?.unlock_discount_expires_at;
+      const ms = exp ? Date.parse(exp) : NaN;
+      return Number.isNaN(ms) ? null : ms;
+    })(),
     lastAdAt:
       api.ad_cooldown_remaining_seconds > 0
         ? nowMs - (AD_COOLDOWN_SECONDS - api.ad_cooldown_remaining_seconds) * 1000
@@ -495,6 +539,10 @@ export function usePirateGame(initialStartParam?: string) {
           dailyAdCount: needAdReset ? 0 : prev.dailyAdCount,
           dailyTreasureAdCount: needAdReset ? 0 : prev.dailyTreasureAdCount,
           dailyBoostAdCount: needAdReset ? 0 : prev.dailyBoostAdCount,
+          dailyBonusAdCount: needAdReset ? 0 : prev.dailyBonusAdCount,
+          dailyFreeCrewAdCount: needAdReset ? 0 : prev.dailyFreeCrewAdCount,
+          dailyHoldFillAdCount: needAdReset ? 0 : prev.dailyHoldFillAdCount,
+          dailyExtraTreasureAdCount: needAdReset ? 0 : prev.dailyExtraTreasureAdCount,
         };
       });
     }, 250);
@@ -767,16 +815,17 @@ export function usePirateGame(initialStartParam?: string) {
 
   const watchRewardedAd = useCallback(
     async (
-      placement: 'claim' | 'treasure' | 'boost',
+      placement: AdPlacement,
       targetMapId?: number
     ): Promise<{ ok: boolean; error?: string }> => {
       const clickNow = Date.now();
       const todayUtc = getUtcDateKey(clickNow);
       const current = stateRef.current;
-
-      const curTotalAds = current.dailyAdDate === todayUtc ? current.dailyAdCount : 0;
-      const curTreasureAds = current.dailyAdDate === todayUtc ? current.dailyTreasureAdCount : 0;
-      const curBoostAds = current.dailyAdDate === todayUtc ? current.dailyBoostAdCount : 0;
+      const sameDay = current.dailyAdDate === todayUtc;
+      const count = (n: number) => (sameDay ? n : 0);
+      const curTotalAds = count(current.dailyAdCount);
+      const mapId = targetMapId ?? (HARBORS[current.activeHarborIndex]?.id ?? 1);
+      const harbor = HARBORS.find((h) => h.id === mapId);
 
       if (curTotalAds >= MAX_TOTAL_ADS_PER_DAY) {
         return { ok: false, error: 'Daily limit of 8 rewarded ads reached' };
@@ -785,48 +834,90 @@ export function usePirateGame(initialStartParam?: string) {
         const rem = Math.ceil((current.lastAdAt + AD_COOLDOWN_SECONDS * 1000 - clickNow) / 1000);
         return { ok: false, error: `Wait ${rem}s cooldown before next ad` };
       }
-      if (placement === 'treasure' && curTreasureAds >= MAX_TREASURE_ADS_PER_DAY) {
+      // Placement eligibility (backend re-checks before issuing a session,
+      // so an ad that cannot pay out is never shown).
+      if (placement === 'treasure' && count(current.dailyTreasureAdCount) >= MAX_TREASURE_ADS_PER_DAY) {
         return { ok: false, error: 'Daily limit of 5 Treasure Ads reached' };
       }
-      const boostMapId = targetMapId ?? (HARBORS[current.activeHarborIndex]?.id ?? 1);
+      if (placement === 'daily_bonus' && count(current.dailyBonusAdCount) >= MAX_DAILY_BONUS_ADS_PER_DAY) {
+        return { ok: false, error: 'Daily Bonus already claimed today' };
+      }
+      if (placement === 'extra_treasure') {
+        if (count(current.dailyTreasureAdCount) < MAX_TREASURE_ADS_PER_DAY) {
+          return { ok: false, error: 'Extra Treasure unlocks after 5 Treasure Ads today' };
+        }
+        if (count(current.dailyExtraTreasureAdCount) >= MAX_EXTRA_TREASURE_ADS_PER_DAY) {
+          return { ok: false, error: 'Extra Treasure already claimed today' };
+        }
+      }
       if (placement === 'boost') {
-        if (curBoostAds >= MAX_BOOST_ADS_PER_DAY) {
+        if (count(current.dailyBoostAdCount) >= MAX_BOOST_ADS_PER_DAY) {
           return { ok: false, error: 'Daily limit of 3 Speed Boost Ads reached' };
         }
-        if (!BOOST_ELIGIBLE_MAP_IDS.includes(boostMapId)) {
+        if (!BOOST_ELIGIBLE_MAP_IDS.includes(mapId)) {
           return { ok: false, error: '2x Speed Boost is enabled ONLY on Maps 1 and 2' };
         }
-        if (!current.unlockedHarborIds.includes(boostMapId)) {
+        if (!current.unlockedHarborIds.includes(mapId)) {
           return { ok: false, error: 'Unlock this harbor first' };
         }
       }
+      if (placement === 'free_crew') {
+        if (count(current.dailyFreeCrewAdCount) >= MAX_FREE_CREW_ADS_PER_DAY) {
+          return { ok: false, error: 'Daily limit of 2 Free Crew Ads reached' };
+        }
+        if (!current.unlockedHarborIds.includes(mapId)) {
+          return { ok: false, error: 'Unlock this harbor first' };
+        }
+        if (harbor && (current.harborProgress[mapId]?.crewCount ?? 0) >= harbor.maxCrew) {
+          return { ok: false, error: 'Crew is already maxed on this harbor' };
+        }
+      }
+      if (placement === 'hold_fill') {
+        if (count(current.dailyHoldFillAdCount) >= MAX_HOLD_FILL_ADS_PER_DAY) {
+          return { ok: false, error: 'Daily limit of 2 Instant Hold Fill Ads reached' };
+        }
+        if (!current.unlockedHarborIds.includes(mapId)) {
+          return { ok: false, error: 'Unlock this harbor first' };
+        }
+      }
+      if (placement === 'unlock_discount') {
+        if (current.unlockedHarborIds.includes(mapId)) {
+          return { ok: false, error: 'Harbor already unlocked' };
+        }
+        if (
+          current.unlockDiscountMapId === mapId &&
+          current.unlockDiscountExpiresAt &&
+          current.unlockDiscountExpiresAt > clickNow
+        ) {
+          return { ok: false, error: '20% harbor discount is already active' };
+        }
+      }
 
-      // Server-issued one-time ad session: the reward is only credited
-      // when this token comes back after the ad has actually played.
+      const needsMap = ['boost', 'free_crew', 'hold_fill', 'unlock_discount'].includes(placement);
       let adSessionToken: string | undefined;
       if (backendConnectedRef.current) {
         try {
-          const session = await createAdSessionApi(
-            placement,
-            placement === 'boost' ? boostMapId : undefined
-          );
+          const session = await createAdSessionApi(placement, needsMap ? mapId : undefined);
           adSessionToken = session.session_token;
-        } catch {
-          return { ok: false, error: 'Ad failed to load, please try again in a moment' };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof ApiError ? err.message : 'Ad failed to load, please try again in a moment',
+          };
         }
       }
 
       const adEventId = `${placement}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const adShown = await showRewardedAd(adEventId, placement);
       if (!adShown) {
-        return { ok: false, error: 'Ad failed to load, please try again in a moment' };
+        return { ok: false, error: 'Ad was not completed, so no reward was credited' };
       }
 
       if (backendConnectedRef.current) {
         try {
           const res = await triggerAdRewardApi(
             placement,
-            placement === 'boost' ? boostMapId : undefined,
+            needsMap ? mapId : undefined,
             adSessionToken
           );
           setState((prev) => mapApiStateToGameState(res.state, prev));
@@ -840,45 +931,93 @@ export function usePirateGame(initialStartParam?: string) {
         }
       }
 
+      // Offline / static preview fallback: mirror the server rewards locally.
       setState((prev) => {
-        const pTotal = prev.dailyAdDate === todayUtc ? prev.dailyAdCount : 0;
-        const pTreasure = prev.dailyAdDate === todayUtc ? prev.dailyTreasureAdCount : 0;
-        const pBoost = prev.dailyAdDate === todayUtc ? prev.dailyBoostAdCount : 0;
-
+        const pCount = (n: number) => (prev.dailyAdDate === todayUtc ? n : 0);
+        let nextGold = prev.goldBalance;
         let nextUpgrade = prev.upgradeGoldBalance;
         let nextClaimCredits = prev.adClaimCredits;
-        let nextTreasureCount = pTreasure;
-        let nextBoostCount = pBoost;
         const nextProgress = { ...prev.harborProgress };
         let nextContracts = prev.crewContracts;
+        let discountMapId = prev.unlockDiscountMapId;
+        let discountExpiresAt = prev.unlockDiscountExpiresAt;
+        const counters = {
+          dailyTreasureAdCount: pCount(prev.dailyTreasureAdCount),
+          dailyBoostAdCount: pCount(prev.dailyBoostAdCount),
+          dailyBonusAdCount: pCount(prev.dailyBonusAdCount),
+          dailyFreeCrewAdCount: pCount(prev.dailyFreeCrewAdCount),
+          dailyHoldFillAdCount: pCount(prev.dailyHoldFillAdCount),
+          dailyExtraTreasureAdCount: pCount(prev.dailyExtraTreasureAdCount),
+        };
 
         if (placement === 'treasure') {
-          nextUpgrade = Number((nextUpgrade + TREASURE_AD_REWARD_GOLD).toFixed(4));
-          nextTreasureCount += 1;
-        } else if (placement === 'boost') {
-          const mCfg = HARBORS.find((h) => h.id === boostMapId);
-          const hp = nextProgress[boostMapId];
-          if (mCfg && hp) {
-            const s = settleAndAccrue(hp, mCfg, nextContracts, clickNow);
-            nextProgress[boostMapId] = {
-              ...s.nextProgress,
-              boostExpiresAt: clickNow + BOOST_DURATION_SECONDS * 1000,
-            };
-            nextContracts = s.remainingContracts;
-          }
-          nextBoostCount += 1;
+          nextUpgrade += TREASURE_AD_REWARD_GOLD;
+          counters.dailyTreasureAdCount += 1;
+        } else if (placement === 'extra_treasure') {
+          nextUpgrade += EXTRA_TREASURE_AD_REWARD_GOLD;
+          counters.dailyExtraTreasureAdCount += 1;
+        } else if (placement === 'daily_bonus') {
+          nextGold += DAILY_BONUS_AD_REWARD_GOLD;
+          counters.dailyBonusAdCount += 1;
         } else if (placement === 'claim') {
           nextClaimCredits += 1;
+        } else if (placement === 'unlock_discount') {
+          discountMapId = mapId;
+          discountExpiresAt = clickNow + 10 * 60 * 1000;
+        } else if (harbor && nextProgress[mapId]) {
+          const settled = settleAndAccrue(nextProgress[mapId], harbor, nextContracts, clickNow);
+          nextContracts = settled.remainingContracts;
+          if (placement === 'boost') {
+            nextProgress[mapId] = {
+              ...settled.nextProgress,
+              boostExpiresAt: clickNow + BOOST_DURATION_SECONDS * 1000,
+            };
+            counters.dailyBoostAdCount += 1;
+          } else if (placement === 'free_crew') {
+            const added = Math.min(
+              FREE_CREW_AD_CREW,
+              harbor.maxCrew - settled.nextProgress.crewCount
+            );
+            nextProgress[mapId] = {
+              ...settled.nextProgress,
+              crewCount: settled.nextProgress.crewCount + Math.max(0, added),
+              freeCrewCount: (settled.nextProgress.freeCrewCount ?? 0) + Math.max(0, added),
+              freeCrewRemainingSeconds: 3600,
+            };
+            if (added > 0) {
+              nextContracts = [
+                ...nextContracts,
+                {
+                  id: `ad-crew-${clickNow}`,
+                  mapId,
+                  quantity: added,
+                  isPermanent: false,
+                  hiredAt: clickNow,
+                  expiresAt: clickNow + 3600 * 1000,
+                },
+              ];
+            }
+            counters.dailyFreeCrewAdCount += 1;
+          } else if (placement === 'hold_fill') {
+            nextProgress[mapId] = {
+              ...settled.nextProgress,
+              storedUnclaimedGold: calcHoldCapacity(harbor.baseHold, settled.nextProgress.holdLevel),
+              lastClaimedAt: clickNow,
+            };
+            counters.dailyHoldFillAdCount += 1;
+          }
         }
 
         return {
           ...prev,
-          upgradeGoldBalance: nextUpgrade,
+          goldBalance: Number(nextGold.toFixed(4)),
+          upgradeGoldBalance: Number(nextUpgrade.toFixed(4)),
           adClaimCredits: nextClaimCredits,
           dailyAdDate: todayUtc,
-          dailyAdCount: pTotal + 1,
-          dailyTreasureAdCount: nextTreasureCount,
-          dailyBoostAdCount: nextBoostCount,
+          dailyAdCount: pCount(prev.dailyAdCount) + 1,
+          ...counters,
+          unlockDiscountMapId: discountMapId,
+          unlockDiscountExpiresAt: discountExpiresAt,
           lastAdAt: clickNow,
           harborProgress: nextProgress,
           crewContracts: nextContracts,
@@ -950,29 +1089,36 @@ export function usePirateGame(initialStartParam?: string) {
     });
   }, []);
 
-  const unlockHarbor = useCallback((harborId: number) => {
+  const unlockHarbor = useCallback((harborId: number, useDiscount = false) => {
     const target = HARBORS.find((h) => h.id === harborId);
     if (!target) return false;
     const prevHarbor = HARBORS.find((h) => h.level === target.level - 1);
     const current = stateRef.current;
     if (current.unlockedHarborIds.includes(harborId)) return false;
     if (prevHarbor && !current.unlockedHarborIds.includes(prevHarbor.id)) return false;
-    const spend = splitSpendBalances(
-      current.upgradeGoldBalance,
-      current.goldBalance,
-      target.unlockCost
-    );
+    const discountActive =
+      useDiscount &&
+      current.unlockDiscountMapId === harborId &&
+      current.unlockDiscountExpiresAt !== null &&
+      current.unlockDiscountExpiresAt > Date.now();
+    const unlockCost = discountActive
+      ? Math.ceil(target.unlockCost * (1 - UNLOCK_DISCOUNT_RATE))
+      : target.unlockCost;
+    const spend = splitSpendBalances(current.upgradeGoldBalance, current.goldBalance, unlockCost);
     if (!spend) return false;
 
     const clickNow = Date.now();
     setState((prev) => {
-      const s = splitSpendBalances(prev.upgradeGoldBalance, prev.goldBalance, target.unlockCost);
+      const s = splitSpendBalances(prev.upgradeGoldBalance, prev.goldBalance, unlockCost);
       if (!s || prev.unlockedHarborIds.includes(harborId)) return prev;
       return {
         ...prev,
         upgradeGoldBalance: s.upgradeGoldBalance,
         goldBalance: s.goldBalance,
         unlockedHarborIds: [...prev.unlockedHarborIds, harborId],
+        unlockDiscountMapId: prev.unlockDiscountMapId === harborId ? null : prev.unlockDiscountMapId,
+        unlockDiscountExpiresAt:
+          prev.unlockDiscountMapId === harborId ? null : prev.unlockDiscountExpiresAt,
         harborProgress: {
           ...prev.harborProgress,
           [harborId]: {
@@ -987,7 +1133,7 @@ export function usePirateGame(initialStartParam?: string) {
     });
     triggerHaptic('success');
     if (backendConnectedRef.current) {
-      void unlockMapApi(harborId)
+      void unlockMapApi(harborId, discountActive)
         .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
         .catch(() => {
           void authInitApi(stateRef.current.referredBy)
@@ -1316,6 +1462,9 @@ export function usePirateGame(initialStartParam?: string) {
   );
 
   const resetGame = useCallback(() => {
+    // Defense in depth: never clear local state for accounts the backend
+    // would reject. The RESTART button is already hidden for them.
+    if (getCurrentTelegramUserId() !== TEST_RESET_TELEGRAM_ID) return;
     triggerHaptic('medium');
     const nowReset = Date.now();
     try {
