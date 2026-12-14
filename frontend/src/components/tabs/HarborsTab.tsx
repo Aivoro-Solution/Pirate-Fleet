@@ -257,7 +257,7 @@ export function HarborsTab({
         </div>
       </div>
 
-      {/* Progressive Crew Bulk Hiring (+1, +10, +50, MAX) + 100-day Contract Expiry */}
+      {/* Progressive Crew Bulk Hiring (+1, +10, +50, MAX) + 90-day Contract Expiry */}
       <div className="wood-plank rounded-xl p-2.5">
         <div className="flex items-center justify-between gap-1">
           <span className="flex items-center gap-1 font-display text-xs text-amber-100 text-outline-dark">
@@ -266,10 +266,10 @@ export function HarborsTab({
           </span>
           <span className="text-[10px] font-extrabold text-amber-200/90">
             {nextContractExpiresAt
-              ? `100d Contract: ${formatDaysRemaining(nextContractExpiresAt, nowMs)}`
+              ? `90d Contract: ${formatDaysRemaining(nextContractExpiresAt, nowMs)}`
               : harbor.id === 1
                 ? '10 Starter Permanent'
-                : '100d Contract'}
+                : '90d Contract'}
           </span>
         </div>
 
