@@ -9,10 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ton/core": "^0.63.1",
-    "@tonconnect/ui-react": "^6.1.2",
     "@twa-dev/sdk": "^8.0.2",
-    "buffer": "^6.0.3",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.468.0",
     "qrcode.react": "^4.2.0",
