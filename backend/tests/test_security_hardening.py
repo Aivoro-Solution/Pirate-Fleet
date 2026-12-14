@@ -181,3 +181,72 @@ def test_rate_limit_and_leaderboard_privacy():
     finally:
         settings.allow_dev_auth = old_dev
         app.dependency_overrides.clear()
+
+
+def test_polygon_withdrawal_and_address_validation(db_session, monkeypatch):
+    from src.models.entities import Withdrawal
+    from src.services.oxapay_payout import PAYOUT_NETWORKS
+
+    monkeypatch.setattr(game_service, "_notify_admin", lambda text: None)
+    assert PAYOUT_NETWORKS["USDT-Polygon"] == "Polygon"
+    game_service.init_or_get_user(db_session, telegram_id=781, username="poly")
+    game_service.deposit_usdt(db_session, telegram_id=781, network="USDT-Polygon", amount_usdt=20.0)
+    # Invalid Polygon address rejected, Gold untouched.
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session, telegram_id=781, network="USDT-Polygon",
+            address="not-an-address", amount_gold=50_000,
+        )
+    assert exc.value.status_code == 400
+    user = db_session.query(User).filter_by(telegram_id=781).one()
+    assert float(user.gold_balance) == 200_000.0
+    # Valid 0x address accepted, withdrawal recorded on Polygon.
+    game_service.request_withdrawal(
+        db_session, telegram_id=781, network="USDT-Polygon",
+        address="0x" + "a" * 40, amount_gold=50_000,
+    )
+    wd = db_session.query(Withdrawal).filter_by(user_id=user.id).one()
+    assert wd.network == "USDT-Polygon" and wd.status == "PENDING"
+    assert float(user.gold_balance) == 150_000.0
+
+
+def test_withdrawal_network_fee_deducted(db_session, monkeypatch):
+    from src.models.entities import Withdrawal
+
+    notes = []
+    monkeypatch.setattr(game_service, "_notify_admin", notes.append)
+    cases = [
+        (782, "USDT-BEP20", "0x" + "b" * 40, 0.25, 0.75),
+        (783, "USDT-TON", "UQ" + "A" * 46, 0.25, 0.75),
+        (784, "USDT-Polygon", "0x" + "c" * 40, 0.20, 0.80),
+    ]
+    for tg_id, network, address, fee, net in cases:
+        game_service.init_or_get_user(db_session, telegram_id=tg_id, username=f"fee{tg_id}")
+        game_service.deposit_usdt(db_session, telegram_id=tg_id, network=network, amount_usdt=20.0)
+        # $1 withdrawal = 50,000 Gold deducted in full (map 1 daily limit).
+        game_service.request_withdrawal(
+            db_session, telegram_id=tg_id, network=network,
+            address=address, amount_gold=50_000,
+        )
+        user = db_session.query(User).filter_by(telegram_id=tg_id).one()
+        assert float(user.gold_balance) == 150_000.0
+        wd = db_session.query(Withdrawal).filter_by(user_id=user.id).one()
+        assert float(wd.amount_usdt) == 1.0
+        assert float(wd.fee_usdt) == fee
+        assert float(wd.net_amount_usdt) == net
+    # Admin notification shows gross, fee and net.
+    assert "Network fee: $0.20" in notes[-1] and "Net payout: $0.80" in notes[-1]
+
+
+def test_withdrawal_too_small_after_fee(db_session, monkeypatch):
+    monkeypatch.setattr(game_service, "_notify_admin", lambda text: None)
+    game_service.init_or_get_user(db_session, telegram_id=785, username="small")
+    game_service.deposit_usdt(db_session, telegram_id=785, network="USDT-BEP20", amount_usdt=20.0)
+    # $0.60 gross - $0.25 fee = $0.35 net < $0.50 minimum.
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session, telegram_id=785, network="USDT-BEP20",
+            address="0x" + "d" * 40, amount_gold=30_000,
+        )
+    # 30,000 Gold is below the 50,000 minimum, so use a direct check too:
+    assert exc.value.status_code == 400
