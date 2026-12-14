@@ -56,7 +56,9 @@ import {
   MAX_DAILY_BONUS_ADS_PER_DAY,
   MAX_EXTRA_TREASURE_ADS_PER_DAY,
   MAX_FREE_CREW_ADS_PER_DAY,
-  MAX_HOLD_FILL_ADS_PER_DAY,
+  HOLD_FILL_AD_COOLDOWN_SECONDS,
+  HOLD_FILL_ADS_REQUIRED,
+  MAX_HOLD_FILLS_PER_DAY,
   MAX_HOLD_LEVEL,
   MAX_TOTAL_ADS_PER_DAY,
   MAX_TREASURE_ADS_PER_DAY,
@@ -130,6 +132,8 @@ function createDefaultState(nowMs: number = Date.now(), referredBy: string | nul
     dailyBonusAdCount: 0,
     dailyFreeCrewAdCount: 0,
     dailyHoldFillAdCount: 0,
+    holdFillProgress: 0,
+    lastHoldFillAdAt: null,
     dailyExtraTreasureAdCount: 0,
     unlockDiscountMapId: null,
     unlockDiscountExpiresAt: null,
@@ -360,6 +364,12 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
     dailyBonusAdCount: api.daily_bonus_ad_count ?? 0,
     dailyFreeCrewAdCount: api.daily_free_crew_ad_count ?? 0,
     dailyHoldFillAdCount: api.daily_hold_fill_ad_count ?? 0,
+    holdFillProgress: api.hold_fill_progress ?? 0,
+    lastHoldFillAdAt:
+      (api.hold_fill_cooldown_remaining_seconds ?? 0) > 0
+        ? nowMs -
+          (HOLD_FILL_AD_COOLDOWN_SECONDS - (api.hold_fill_cooldown_remaining_seconds ?? 0)) * 1000
+        : null,
     dailyExtraTreasureAdCount: api.daily_extra_treasure_ad_count ?? 0,
     unlockDiscountMapId:
       api.maps.find((m) => m.unlock_discount_active)?.id ?? null,
@@ -703,6 +713,12 @@ export function usePirateGame(initialStartParam?: string) {
     return Math.max(0, Math.ceil((unlockAt - nowMs) / 1000));
   }, [state.lastAdAt, nowMs]);
 
+  const holdFillCooldownSeconds = useMemo(() => {
+    if (!state.lastHoldFillAdAt) return 0;
+    const unlockAt = state.lastHoldFillAdAt + HOLD_FILL_AD_COOLDOWN_SECONDS * 1000;
+    return Math.max(0, Math.ceil((unlockAt - nowMs) / 1000));
+  }, [state.lastHoldFillAdAt, nowMs]);
+
   const isFreeTierOnly = useMemo(
     () => state.unlockedHarborIds.length === 1 && state.unlockedHarborIds[0] === 1,
     [state.unlockedHarborIds]
@@ -827,12 +843,26 @@ export function usePirateGame(initialStartParam?: string) {
       const mapId = targetMapId ?? (HARBORS[current.activeHarborIndex]?.id ?? 1);
       const harbor = HARBORS.find((h) => h.id === mapId);
 
-      if (curTotalAds >= MAX_TOTAL_ADS_PER_DAY) {
+      if (placement !== 'hold_fill' && curTotalAds >= MAX_TOTAL_ADS_PER_DAY) {
         return { ok: false, error: 'Daily limit of 8 rewarded ads reached' };
       }
-      if (current.lastAdAt && clickNow - current.lastAdAt < AD_COOLDOWN_SECONDS * 1000) {
+      if (
+        placement !== 'hold_fill' &&
+        current.lastAdAt &&
+        clickNow - current.lastAdAt < AD_COOLDOWN_SECONDS * 1000
+      ) {
         const rem = Math.ceil((current.lastAdAt + AD_COOLDOWN_SECONDS * 1000 - clickNow) / 1000);
         return { ok: false, error: `Wait ${rem}s cooldown before next ad` };
+      }
+      if (
+        placement === 'hold_fill' &&
+        current.lastHoldFillAdAt &&
+        clickNow - current.lastHoldFillAdAt < HOLD_FILL_AD_COOLDOWN_SECONDS * 1000
+      ) {
+        const rem = Math.ceil(
+          (current.lastHoldFillAdAt + HOLD_FILL_AD_COOLDOWN_SECONDS * 1000 - clickNow) / 1000
+        );
+        return { ok: false, error: `Wait ${rem}s before the next Hold Fill ad` };
       }
       // Placement eligibility (backend re-checks before issuing a session,
       // so an ad that cannot pay out is never shown).
@@ -873,8 +903,8 @@ export function usePirateGame(initialStartParam?: string) {
         }
       }
       if (placement === 'hold_fill') {
-        if (count(current.dailyHoldFillAdCount) >= MAX_HOLD_FILL_ADS_PER_DAY) {
-          return { ok: false, error: 'Daily limit of 2 Instant Hold Fill Ads reached' };
+        if (count(current.dailyHoldFillAdCount) >= MAX_HOLD_FILLS_PER_DAY) {
+          return { ok: false, error: 'Instant Hold Fill already used today. Come back tomorrow.' };
         }
         if (!current.unlockedHarborIds.includes(mapId)) {
           return { ok: false, error: 'Unlock this harbor first' };
@@ -941,6 +971,7 @@ export function usePirateGame(initialStartParam?: string) {
         let nextContracts = prev.crewContracts;
         let discountMapId = prev.unlockDiscountMapId;
         let discountExpiresAt = prev.unlockDiscountExpiresAt;
+        let nextHoldFillProgress = prev.holdFillProgress;
         const counters = {
           dailyTreasureAdCount: pCount(prev.dailyTreasureAdCount),
           dailyBoostAdCount: pCount(prev.dailyBoostAdCount),
@@ -999,12 +1030,16 @@ export function usePirateGame(initialStartParam?: string) {
             }
             counters.dailyFreeCrewAdCount += 1;
           } else if (placement === 'hold_fill') {
-            nextProgress[mapId] = {
-              ...settled.nextProgress,
-              storedUnclaimedGold: calcHoldCapacity(harbor.baseHold, settled.nextProgress.holdLevel),
-              lastClaimedAt: clickNow,
-            };
-            counters.dailyHoldFillAdCount += 1;
+            nextHoldFillProgress = prev.holdFillProgress + 1;
+            if (nextHoldFillProgress >= HOLD_FILL_ADS_REQUIRED) {
+              nextProgress[mapId] = {
+                ...settled.nextProgress,
+                storedUnclaimedGold: calcHoldCapacity(harbor.baseHold, settled.nextProgress.holdLevel),
+                lastClaimedAt: clickNow,
+              };
+              counters.dailyHoldFillAdCount += 1;
+              nextHoldFillProgress = 0;
+            }
           }
         }
 
@@ -1014,11 +1049,14 @@ export function usePirateGame(initialStartParam?: string) {
           upgradeGoldBalance: Number(nextUpgrade.toFixed(4)),
           adClaimCredits: nextClaimCredits,
           dailyAdDate: todayUtc,
-          dailyAdCount: pCount(prev.dailyAdCount) + 1,
+          dailyAdCount:
+            placement === 'hold_fill' ? pCount(prev.dailyAdCount) : pCount(prev.dailyAdCount) + 1,
           ...counters,
+          holdFillProgress: nextHoldFillProgress,
+          lastHoldFillAdAt: placement === 'hold_fill' ? clickNow : prev.lastHoldFillAdAt,
           unlockDiscountMapId: discountMapId,
           unlockDiscountExpiresAt: discountExpiresAt,
-          lastAdAt: clickNow,
+          lastAdAt: placement === 'hold_fill' ? prev.lastAdAt : clickNow,
           harborProgress: nextProgress,
           crewContracts: nextContracts,
           quests: prev.quests.map((q) =>
@@ -1504,6 +1542,7 @@ export function usePirateGame(initialStartParam?: string) {
     dailyWithdrawLimitUsd,
     withdrawCooldownSeconds,
     adCooldownSeconds,
+    holdFillCooldownSeconds,
     isFreeTierOnly,
     requiresAdForClaim,
     slideDirection,
