@@ -35,7 +35,10 @@ from src.models.schemas import (
     QuestStateResponse,
     ReferralFriendResponse,
     SupportTicketResponse,
+    DepositHistoryEntry,
     TransactionResponse,
+    WalletHistoryResponse,
+    WithdrawalHistoryEntry,
     TreasuryEntryResponse,
 )
 from src.services.economy import (
@@ -2103,4 +2106,63 @@ def get_public_payouts(db: Session, limit: int = 50) -> PayoutsResponse:
             )
             for wd, user in rows
         ]
+    )
+
+
+def get_wallet_history(db: Session, telegram_id: int, limit: int = 20) -> WalletHistoryResponse:
+    """Own deposit + withdrawal history, latest first (auth user only)."""
+    user = db.execute(select(User).where(User.telegram_id == telegram_id)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    limit = max(1, min(limit, 50))
+    deposits = db.execute(
+        select(WalletTransaction)
+        .where(WalletTransaction.user_id == user.id, WalletTransaction.tx_type == "deposit")
+        .order_by(WalletTransaction.created_at.desc(), WalletTransaction.id.desc())
+        .limit(limit)
+    ).scalars().all()
+    withdrawals = db.execute(
+        select(Withdrawal)
+        .where(Withdrawal.user_id == user.id)
+        .order_by(Withdrawal.created_at.desc(), Withdrawal.id.desc())
+        .limit(limit)
+    ).scalars().all()
+
+    def split_network(label: str) -> tuple[str, str]:
+        if "-" in label:
+            cur, net = label.split("-", 1)
+            return cur, net
+        return "USDT", label
+
+    return WalletHistoryResponse(
+        deposits=[
+            DepositHistoryEntry(
+                id=t.id,
+                currency=split_network(t.network)[0],
+                network=split_network(t.network)[1],
+                amount_usd=float(t.amount_usdt),
+                gold_credited=float(t.amount_gold),
+                status="Credited" if t.status == "Confirmed" else t.status.title(),
+                tx_hash=t.tx_hash,
+                created_at=t.created_at,
+            )
+            for t in deposits
+        ],
+        withdrawals=[
+            WithdrawalHistoryEntry(
+                id=w.id,
+                network=w.network.replace("USDT-", ""),
+                amount_usd=float(w.amount_usdt),
+                fee_usd=float(w.fee_usdt or 0),
+                net_received_usd=float(
+                    w.net_amount_usdt if w.net_amount_usdt is not None else w.amount_usdt
+                ),
+                gold_deducted=float(w.amount_gold),
+                status=w.status.title(),
+                tx_hash=w.tx_hash,
+                created_at=w.created_at,
+                completed_at=w.completed_at,
+            )
+            for w in withdrawals
+        ],
     )
