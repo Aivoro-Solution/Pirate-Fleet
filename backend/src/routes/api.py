@@ -23,7 +23,6 @@ from src.models.schemas import (
     GameStateResponse,
     HireCrewRequest,
     LeaderboardResponse,
-    PayoutsResponse,
     SupportTicketRequest,
     SupportTicketResponse,
     UnlockMapRequest,
@@ -54,12 +53,6 @@ def public_prices() -> dict:
     page can show the minimum in coin amount instead of dollars."""
     return {"prices": oxapay.get_prices()}
 
-
-@router.get("/payouts", response_model=PayoutsResponse)
-def public_payouts(db: Session = Depends(get_db)) -> PayoutsResponse:
-    """Public payout confirmations (no auth): completed withdrawals only,
-    masked players, no wallet addresses."""
-    return game_service.get_public_payouts(db=db, limit=50)
 
 
 @router.post("/auth/init", response_model=GameStateResponse)
