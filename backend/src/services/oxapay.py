@@ -166,22 +166,30 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     if known is None:
         return {"status": "ignored"}
 
-    # "value" is the USD value of the payment; "amount" is the crypto amount.
+    # "value" is the net USD value after OxaPay fees (2% + any fixed fee);
+    # "amount" is the crypto amount. The $1 minimum applies to what the
+    # player SENT (gross), so a $1 deposit arriving as $0.98 net must still
+    # credit. Estimate gross by reversing the known fees, and for stablecoins
+    # also consider the crypto amount itself. Dust below $1 gross is ignored.
     try:
         amount_usd = float(payload.get("value"))
     except (TypeError, ValueError):
         return {"status": "ignored"}
-    if amount_usd < 1 or amount_usd > 1_000_000:
+    if amount_usd <= 0 or amount_usd > 1_000_000:
         return {"status": "ignored"}
-    # USDT on TRC20 carries a 0.46 USDT fixed fee, so the minimum deposit
-    # there is 5 USDT (checked on the gross crypto amount, before fees).
-    if currency == "USDT" and network == "TRC20":
+    fixed_fee = 0.46 if (currency == "USDT" and network == "TRC20") else 0.0
+    gross_usd = (amount_usd + fixed_fee) / 0.98
+    paid_currency = str(payload.get("currency") or currency).upper()
+    if paid_currency in ("USDT", "USDC"):
         try:
-            gross_amount = float(payload.get("amount"))
+            gross_usd = max(gross_usd, float(payload.get("amount")))
         except (TypeError, ValueError):
-            gross_amount = amount_usd
-        if gross_amount < 5:
-            return {"status": "ignored"}
+            pass
+    # USDT on TRC20 carries a 0.46 USDT fixed fee, so the minimum deposit
+    # there is $5 gross; everywhere else the minimum is $1 gross.
+    min_gross_usd = 5.0 if fixed_fee else 1.0
+    if gross_usd < min_gross_usd - 0.001:
+        return {"status": "ignored"}
 
     txs = payload.get("txs") or []
     tx_hash = None
@@ -195,6 +203,7 @@ def handle_webhook(db: Session, payload: dict) -> dict:
             telegram_id=telegram_id,
             network=f"{currency}-{network}",
             amount_usdt=amount_usd,
+            gross_amount_usdt=gross_usd,
             tx_hash=tx_hash,
         )
     except HTTPException as exc:
@@ -204,7 +213,6 @@ def handle_webhook(db: Session, payload: dict) -> dict:
             return {"status": "duplicate" if exc.status_code == 409 else "ignored"}
         raise
 
-    paid_currency = str(payload.get("currency") or currency).upper()
     username = f"@{state.username}" if state.username else "(no username)"
     game_service._notify_admin(
         f"💰 Deposit received\n"
