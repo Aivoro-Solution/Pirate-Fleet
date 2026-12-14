@@ -18,7 +18,7 @@ export const REFERRAL_DEPOSIT_COMMISSION_RATE = 0.05;
 export const MIN_PARTNER_TRANSFER_GOLD = 1.0;
 
 export const MAX_HOLD_LEVEL = 10;
-export const CREW_CONTRACT_DAYS = 75;
+export const CREW_CONTRACT_DAYS = 100;
 export const FREE_DAILY_CLAIM_LIMIT = 5;
 export const MAX_TOTAL_ADS_PER_DAY = 8;
 export const MAX_TREASURE_ADS_PER_DAY = 5;
