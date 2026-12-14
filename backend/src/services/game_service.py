@@ -1467,7 +1467,7 @@ def process_ad_reward(
     - Enforces max 8 total ads/day (UTC reset) and 2-minute cooldown.
     - claim: +1 ad claim credit. treasure: 5/day, +500 Upgrade Gold.
     - boost: 3/day, 2x mining 1h on Maps 1 & 2.
-    - daily_bonus: 1/day, +2,000 Gold. extra_treasure: 1/day after the
+    - daily_bonus: 1/day, +2,000 Upgrade Gold. extra_treasure: 1/day after the
       5 Treasure Ads, +250 Upgrade Gold.
     - free_crew: 2/day, +20 crew for 1h on the chosen harbor.
     - hold_fill: watch 10 ads (10s cooldown, not counted in the 8/day
@@ -1529,8 +1529,8 @@ def process_ad_reward(
         user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_upgrade
         user.daily_extra_treasure_ad_count += 1
     elif placement == "daily_bonus":
-        reward_main = DAILY_BONUS_AD_REWARD_GOLD
-        user.gold_balance = Decimal(user.gold_balance) + reward_main
+        reward_upgrade = DAILY_BONUS_AD_REWARD_GOLD
+        user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_upgrade
         user.daily_bonus_ad_count += 1
     elif placement == "boost":
         _settle_expired_contracts(db, user_map, map_cfg, now)
