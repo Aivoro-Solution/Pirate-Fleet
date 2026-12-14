@@ -1,0 +1,195 @@
+"""OxaPay multi-currency static-address deposits.
+
+Each player gets one static deposit address per currency/network pair.
+OxaPay static addresses are created per network (no currency field), so the
+same network address can receive any supported coin on that network; we still
+create one address per game option so the order_id identifies the player and
+the option they picked. OxaPay sends an HMAC-SHA512-signed webhook when a
+payment lands; we credit Gold via game_service.deposit_usdt using the USD
+"value" of the payment.
+"""
+
+import hashlib
+import hmac
+import re
+
+import httpx
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from src.config.settings import settings
+from src.models.entities import DepositAddress, User
+from src.models.schemas import DepositAddressResponse
+
+OXAPAY_API_BASE = "https://api.oxapay.com/v1"
+WEBHOOK_URL = "https://pirate-api.cortexflow.tech/api/oxapay/webhook"
+SETUP_MESSAGE = "Deposits are being set up, please try again later."
+
+# (currency, network label shown in game) -> OxaPay network name
+# (exact names from GET /v1/common/networks; native TON coin symbol is GRAM).
+DEPOSIT_OPTIONS: dict[tuple[str, str], str] = {
+    ("USDT", "BEP20"): "Binance Smart Chain",
+    ("USDT", "Polygon"): "Polygon Network",
+    ("USDT", "Solana"): "Solana Network",
+    ("USDT", "TON"): "TON Network",
+    ("USDT", "TRC20"): "Tron Network",
+    ("TRX", "TRC20"): "Tron Network",
+    ("TON", "TON"): "TON Network",
+    ("BNB", "BEP20"): "Binance Smart Chain",
+    ("DOGE", "Dogecoin"): "Dogecoin Network",
+    ("LTC", "Litecoin"): "Litecoin Network",
+    ("SOL", "Solana"): "Solana Network",
+    ("POL", "Polygon"): "Polygon Network",
+}
+
+_ORDER_ID_RE = re.compile(r"^pf_(\d+)_([A-Z]+)_(.+)$")
+
+
+def verify_webhook_signature(raw_body: bytes, hmac_header: str | None) -> bool:
+    """HMAC-SHA512 of the raw POST body, keyed with the merchant API key."""
+    if not settings.oxapay_merchant_api_key or not hmac_header:
+        return False
+    expected = hmac.new(
+        settings.oxapay_merchant_api_key.encode(), raw_body, hashlib.sha512
+    ).hexdigest()
+    return hmac.compare_digest(expected, hmac_header.strip().lower())
+
+
+def get_or_create_deposit_address(
+    db: Session, telegram_id: int, currency: str, network: str
+) -> DepositAddressResponse:
+    currency = currency.strip().upper()
+    network = network.strip()
+    oxapay_network = DEPOSIT_OPTIONS.get((currency, network))
+    if oxapay_network is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This currency/network is not supported.",
+        )
+    user = db.execute(select(User).where(User.telegram_id == telegram_id)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not initialized")
+
+    cached = db.execute(
+        select(DepositAddress).where(
+            DepositAddress.user_id == user.id,
+            DepositAddress.currency == currency,
+            DepositAddress.network == network,
+        )
+    ).scalar_one_or_none()
+    if cached is not None:
+        return DepositAddressResponse(currency=currency, network=network, address=cached.address)
+
+    if not settings.oxapay_merchant_api_key:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=SETUP_MESSAGE)
+
+    order_id = f"pf_{telegram_id}_{currency}_{network}"
+    body = {
+        "network": oxapay_network,
+        "callback_url": WEBHOOK_URL,
+        "order_id": order_id,
+        "description": f"Pirate Fleet deposit {currency} ({network})",
+    }
+    try:
+        resp = httpx.post(
+            f"{OXAPAY_API_BASE}/payment/static-address",
+            json=body,
+            headers={
+                "merchant_api_key": settings.oxapay_merchant_api_key,
+                "Content-Type": "application/json",
+            },
+            timeout=20,
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data") or {}
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not create a deposit address, please try again later.",
+        )
+    address = data.get("address")
+    if not address:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not create a deposit address, please try again later.",
+        )
+
+    row = DepositAddress(
+        user_id=user.id,
+        currency=currency,
+        network=network,
+        address=address,
+        provider_track_id=str(data.get("track_id") or "") or None,
+        order_id=order_id,
+    )
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        cached = db.execute(
+            select(DepositAddress).where(DepositAddress.order_id == order_id)
+        ).scalar_one_or_none()
+        if cached is not None:
+            return DepositAddressResponse(
+                currency=currency, network=network, address=cached.address
+            )
+        raise
+    return DepositAddressResponse(currency=currency, network=network, address=address)
+
+
+def handle_webhook(db: Session, payload: dict) -> dict:
+    """Credit Gold for a verified OxaPay payment webhook. Always safe to retry."""
+    from src.services import game_service
+
+    if str(payload.get("status") or "").lower() != "paid":
+        return {"status": "ignored"}
+    if str(payload.get("type") or "") not in ("static_address", ""):
+        return {"status": "ignored"}
+
+    match = _ORDER_ID_RE.match(str(payload.get("order_id") or ""))
+    if not match:
+        return {"status": "ignored"}
+    telegram_id = int(match.group(1))
+    currency, network = match.group(2), match.group(3)
+
+    # "value" is the USD value of the payment; "amount" is the crypto amount.
+    try:
+        amount_usd = float(payload.get("value"))
+    except (TypeError, ValueError):
+        return {"status": "ignored"}
+    if amount_usd < 1:
+        return {"status": "ignored"}
+
+    txs = payload.get("txs") or []
+    tx_hash = None
+    if txs and isinstance(txs[0], dict):
+        tx_hash = str(txs[0].get("tx_hash") or "") or None
+    if not tx_hash:
+        tx_hash = str(payload.get("track_id") or "") or None
+    try:
+        state = game_service.deposit_usdt(
+            db=db,
+            telegram_id=telegram_id,
+            network=f"{currency}-{network}",
+            amount_usdt=amount_usd,
+            tx_hash=tx_hash,
+        )
+    except HTTPException as exc:
+        # Duplicate delivery or unknown user: acknowledge so OxaPay stops retrying.
+        if exc.status_code in (status.HTTP_409_CONFLICT, status.HTTP_404_NOT_FOUND):
+            db.rollback()
+            return {"status": "duplicate" if exc.status_code == 409 else "ignored"}
+        raise
+
+    paid_currency = str(payload.get("currency") or currency).upper()
+    username = f"@{state.username}" if state.username else "(no username)"
+    game_service._notify_admin(
+        f"💰 Deposit received\n"
+        f"From: {username} (id {telegram_id})\n"
+        f"Amount: ${amount_usd:.2f} via {paid_currency} ({network})\n"
+        f"Gold credited: {round(amount_usd * 10000):,}"
+    )
+    return {"status": "credited"}
