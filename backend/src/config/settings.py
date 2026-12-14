@@ -10,8 +10,6 @@ class Settings(BaseSettings):
     ad_require_token: bool = True
     allow_dev_auth: bool = False  # fail closed; enable only via env for local dev
     admin_telegram_id: int = 0
-    # Telegram IDs allowed to use the in-game RESTART (test) button in prod.
-    test_reset_telegram_ids: str = "7559134196"
     oxapay_merchant_api_key: str = ""
     telegram_webhook_secret: str = ""
     # OxaPay Payout API (separate key from merchant key; set on VM only).
