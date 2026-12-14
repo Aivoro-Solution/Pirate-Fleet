@@ -26,6 +26,16 @@ interface DepositOption {
   color: string;
 }
 
+const NETWORK_HINTS: Record<string, string> = {
+  BEP20: 'BNB Smart Chain',
+  Polygon: 'Polygon',
+  Solana: 'Solana',
+  TON: 'The Open Network',
+  TRC20: 'Tron',
+  Dogecoin: 'Dogecoin',
+  Litecoin: 'Litecoin',
+};
+
 const DEPOSIT_OPTIONS: DepositOption[] = [
   { currency: 'USDT', network: 'BEP20', label: 'USDT', symbol: '₮', color: '#26a17b' },
   { currency: 'USDT', network: 'Polygon', label: 'USDT', symbol: '₮', color: '#26a17b' },
@@ -301,39 +311,78 @@ function WalletTabInner({
 
         {mode === 'deposit' ? (
           <div className="mt-2.5 space-y-2.5">
-            <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
-              Currency and Network
-            </p>
-            <div className="grid grid-cols-4 gap-1.5">
-              {DEPOSIT_OPTIONS.map((opt) => {
-                const selected =
-                  opt.currency === depositOption.currency && opt.network === depositOption.network;
-                return (
-                  <button
-                    key={`${opt.currency}-${opt.network}`}
-                    type="button"
-                    onClick={() => setDepositOption(opt)}
-                    className={`flex min-h-[58px] flex-col items-center justify-center gap-1 rounded-xl border-2 px-0.5 py-1.5 transition-all active:scale-95 cursor-pointer ${
-                      selected
-                        ? 'border-amber-600 bg-amber-300/80 shadow-[0_0_0_2px_rgba(217,119,6,0.45),0_4px_10px_rgba(146,64,14,0.35)]'
-                        : 'border-amber-800/25 bg-white/55'
-                    }`}
-                  >
-                    <span
-                      className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-extrabold text-white shadow-inner"
-                      style={{ backgroundColor: opt.color }}
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
+                Currency
+              </p>
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                {DEPOSIT_OPTIONS.filter(
+                  (opt, i, arr) => arr.findIndex((o) => o.label === opt.label) === i
+                ).map((opt) => {
+                  const selected = opt.label === depositOption.label;
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() =>
+                        setDepositOption(
+                          DEPOSIT_OPTIONS.find((o) => o.label === opt.label) ?? opt
+                        )
+                      }
+                      className={`flex min-h-[60px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-0.5 py-2 transition-all active:scale-95 cursor-pointer ${
+                        selected
+                          ? 'border-amber-600 bg-amber-300/80 shadow-[0_0_0_2px_rgba(217,119,6,0.45),0_4px_10px_rgba(146,64,14,0.35)]'
+                          : 'border-amber-800/25 bg-white/55'
+                      }`}
                     >
-                      {opt.symbol}
-                    </span>
-                    <span className="text-[10px] font-extrabold leading-none text-amber-950">
-                      {opt.label}
-                    </span>
-                    <span className="text-[8px] font-bold leading-none text-amber-900/70">
-                      {opt.network}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold text-white shadow-inner"
+                        style={{ backgroundColor: opt.color }}
+                      >
+                        {opt.symbol}
+                      </span>
+                      <span className="text-[11px] font-extrabold leading-none text-amber-950">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
+                Network
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {DEPOSIT_OPTIONS.filter((opt) => opt.label === depositOption.label).map(
+                  (opt) => {
+                    const selected = opt.network === depositOption.network;
+                    return (
+                      <button
+                        key={opt.network}
+                        type="button"
+                        onClick={() => setDepositOption(opt)}
+                        className={`flex min-h-[44px] flex-col items-center justify-center rounded-full border-2 px-3.5 py-1 transition-all active:scale-95 cursor-pointer ${
+                          selected
+                            ? 'border-amber-600 bg-amber-300/80 shadow-[0_0_0_2px_rgba(217,119,6,0.45),0_4px_10px_rgba(146,64,14,0.35)]'
+                            : 'border-amber-800/25 bg-white/55'
+                        }`}
+                      >
+                        <span className="text-[11px] font-extrabold leading-tight text-amber-950">
+                          {opt.network}
+                        </span>
+                        {NETWORK_HINTS[opt.network] &&
+                          NETWORK_HINTS[opt.network] !== opt.network && (
+                            <span className="text-[8px] font-bold leading-tight text-amber-900/70">
+                              {NETWORK_HINTS[opt.network]}
+                            </span>
+                          )}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
             </div>
 
             {/* QR + address card */}
