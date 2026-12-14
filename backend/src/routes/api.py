@@ -210,8 +210,8 @@ def create_ad_session_endpoint(
 
 
 @router.get("/ads/reward", response_model=AdRewardResponse)
-def adsgram_reward_callback(
-    userid: int | None = Query(default=None, description="AdsGram userid (telegram_id)"),
+def ad_reward_callback(
+    userid: int | None = Query(default=None, description="telegram_id (postback mode only)"),
     placement: str = Query(default="treasure", description="claim | treasure | boost"),
     map_id: int | None = Query(default=None),
     transaction_id: str | None = Query(default=None),
@@ -222,13 +222,23 @@ def adsgram_reward_callback(
     x_telegram_username: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> AdRewardResponse:
-    if settings.adsgram_secret:
-        if not hmac.compare_digest(secret or "", settings.adsgram_secret):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid AdsGram secret")
+    # Server-to-server postback mode: shared secret + explicit userid and no
+    # Telegram auth headers. In-game calls always go through Telegram auth
+    # and must present a one-time ad session token, even if a postback
+    # secret is configured.
+    is_postback = bool(
+        settings.ad_postback_secret
+        and secret
+        and hmac.compare_digest(secret, settings.ad_postback_secret)
+        and not x_telegram_init_data
+    )
+    if secret and not is_postback:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid ad postback secret")
+    if is_postback:
         if userid is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Missing userid for AdsGram S2S callback",
+                detail="Missing userid for ad postback callback",
             )
         target_tg_id = userid
     else:
@@ -240,11 +250,11 @@ def adsgram_reward_callback(
         if userid is not None and userid != tg_user.telegram_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot trigger ad reward for another user without AdsGram secret",
+                detail="Cannot trigger ad reward for another user",
             )
         target_tg_id = tg_user.telegram_id
 
-    return game_service.process_adsgram_reward(
+    return game_service.process_ad_reward(
         db=db,
         telegram_id=target_tg_id,
         placement=placement,
@@ -252,10 +262,10 @@ def adsgram_reward_callback(
         transaction_id=transaction_id,
         secret=secret,
         session_token=session_token,
-        # Server-to-server AdsGram callbacks (secret mode) are already
+        # Server-to-server ad postbacks (secret mode) are already
         # authenticated by the shared secret; in-game rewards must present
         # a one-time ad session token instead.
-        require_session=not settings.adsgram_secret,
+        require_session=not is_postback,
     )
 
 
