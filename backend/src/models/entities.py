@@ -170,6 +170,22 @@ class AdView(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
 
 
+class AdSession(Base):
+    """One-time ad-watch session: issued before the ad shows, redeemed for
+    the reward only after a minimum watch time. Stops direct API calls
+    from farming ad rewards without watching anything."""
+
+    __tablename__ = "ad_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    placement: Mapped[str] = mapped_column(String(24), nullable=False)
+    map_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class QuestClaim(Base):
     """Tracks one-time milestone quest claims per user."""
 
