@@ -26,6 +26,8 @@ def _ensure_new_user_columns() -> None:
         ("daily_bonus_ad_count", "INTEGER NOT NULL DEFAULT 0"),
         ("daily_free_crew_ad_count", "INTEGER NOT NULL DEFAULT 0"),
         ("daily_hold_fill_ad_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("hold_fill_progress", "INTEGER NOT NULL DEFAULT 0"),
+        ("hold_fill_last_ad_at", "TIMESTAMP WITH TIME ZONE"),
         ("daily_extra_treasure_ad_count", "INTEGER NOT NULL DEFAULT 0"),
         ("unlock_discount_map_id", "INTEGER"),
         ("unlock_discount_expires_at", "TIMESTAMP WITH TIME ZONE"),
