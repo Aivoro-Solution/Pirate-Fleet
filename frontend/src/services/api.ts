@@ -302,6 +302,38 @@ export interface ApiDepositAddress {
   address: string;
 }
 
+export interface ApiDepositHistoryEntry {
+  id: number;
+  currency: string;
+  network: string;
+  amount_usd: number;
+  gold_credited: number;
+  status: string;
+  tx_hash: string | null;
+  created_at: string;
+}
+
+export interface ApiWithdrawalHistoryEntry {
+  id: number;
+  network: string;
+  amount_usd: number;
+  fee_usd: number;
+  net_received_usd: number;
+  gold_deducted: number;
+  status: string;
+  tx_hash: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface ApiWalletHistory {
+  deposits: ApiDepositHistoryEntry[];
+  withdrawals: ApiWithdrawalHistoryEntry[];
+}
+
+export const getWalletHistoryApi = (limit = 20) =>
+  apiRequest<ApiWalletHistory>(`/api/wallet/history?limit=${limit}`);
+
 export const getPricesApi = () =>
   apiRequest<{ prices: Record<string, number> }>('/api/prices');
 
