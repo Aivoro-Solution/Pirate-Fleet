@@ -343,6 +343,8 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
       target: q.target,
       claimed: q.claimed,
       icon: q.icon,
+      category: q.category ?? 'milestone',
+      unit: q.unit ?? 'count',
     })),
     transactions: api.transactions.map((t) => ({
       id: String(t.id),
