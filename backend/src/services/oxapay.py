@@ -156,13 +156,22 @@ def handle_webhook(db: Session, payload: dict) -> dict:
         return {"status": "ignored"}
     telegram_id = int(match.group(1))
     currency, network = match.group(2), match.group(3)
+    # The order must be a deposit option we offer AND an address we actually
+    # created for this player — never credit an arbitrary order_id.
+    if (currency, network) not in DEPOSIT_OPTIONS:
+        return {"status": "ignored"}
+    known = db.execute(
+        select(DepositAddress).where(DepositAddress.order_id == str(payload.get("order_id")))
+    ).scalar_one_or_none()
+    if known is None:
+        return {"status": "ignored"}
 
     # "value" is the USD value of the payment; "amount" is the crypto amount.
     try:
         amount_usd = float(payload.get("value"))
     except (TypeError, ValueError):
         return {"status": "ignored"}
-    if amount_usd < 1:
+    if amount_usd < 1 or amount_usd > 1_000_000:
         return {"status": "ignored"}
     # USDT on TRC20 carries a 0.46 USDT fixed fee, so the minimum deposit
     # there is 5 USDT (checked on the gross crypto amount, before fees).
