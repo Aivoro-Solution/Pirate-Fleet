@@ -5,8 +5,9 @@ OxaPay static addresses are created per network (no currency field), so the
 same network address can receive any supported coin on that network; we still
 create one address per game option so the order_id identifies the player and
 the option they picked. OxaPay sends an HMAC-SHA512-signed webhook when a
-payment lands; we credit Gold via game_service.deposit_usdt using the USD
-"value" of the payment.
+payment lands; we credit Gold via game_service.deposit_usdt for the GROSS
+amount the player sent — the provider fee is covered by us, so sending
+1 USDT always credits the full 10,000 Gold.
 """
 
 import hashlib
@@ -167,10 +168,12 @@ def handle_webhook(db: Session, payload: dict) -> dict:
         return {"status": "ignored"}
 
     # "value" is the net USD value after OxaPay fees (2% + any fixed fee);
-    # "amount" is the crypto amount. The $1 minimum applies to what the
-    # player SENT (gross), so a $1 deposit arriving as $0.98 net must still
-    # credit. Estimate gross by reversing the known fees, and for stablecoins
-    # also consider the crypto amount itself. Dust below $1 gross is ignored.
+    # "amount" is the crypto amount. Gold is credited on what the player
+    # SENT (gross) — we cover the provider fee, so $1 sent arriving as
+    # $0.98 net still credits the full 10,000 Gold. Gross is estimated by
+    # reversing the known fees (works for every currency, since "value" is
+    # already USD), and for stablecoins the crypto amount itself is exact.
+    # Dust below $1 gross is ignored.
     try:
         amount_usd = float(payload.get("value"))
     except (TypeError, ValueError):
@@ -190,6 +193,10 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     min_gross_usd = 5.0 if fixed_fee else 1.0
     if gross_usd < min_gross_usd - 0.001:
         return {"status": "ignored"}
+    # Credit the gross amount (fee is on us), rounded to cents so fee
+    # reversal never credits 9,999.99 Gold for a $1 deposit.
+    credit_usd = round(gross_usd, 2)
+    fee_usd = max(0.0, credit_usd - amount_usd)
 
     txs = payload.get("txs") or []
     tx_hash = None
@@ -202,8 +209,8 @@ def handle_webhook(db: Session, payload: dict) -> dict:
             db=db,
             telegram_id=telegram_id,
             network=f"{currency}-{network}",
-            amount_usdt=amount_usd,
-            gross_amount_usdt=gross_usd,
+            amount_usdt=credit_usd,
+            gross_amount_usdt=credit_usd,
             tx_hash=tx_hash,
         )
     except HTTPException as exc:
@@ -217,8 +224,9 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     game_service._notify_admin(
         f"💰 Deposit received\n"
         f"From: {username} (id {telegram_id})\n"
-        f"Amount: ${amount_usd:.2f} via {paid_currency} ({network})\n"
-        f"Gold credited: {round(amount_usd * 10000):,}"
+        f"Sent: ${credit_usd:.2f} via {paid_currency} ({network})\n"
+        f"Provider fee (covered by us): ${fee_usd:.2f}, net received: ${amount_usd:.2f}\n"
+        f"Gold credited: {round(credit_usd * 10000):,}"
     )
     return {"status": "credited"}
 
