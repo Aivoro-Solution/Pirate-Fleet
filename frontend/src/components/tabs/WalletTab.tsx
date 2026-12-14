@@ -157,6 +157,8 @@ useEffect(() => {
   const usdtEstimate = (goldBalance / WITHDRAW_GOLD_PER_USDT).toFixed(2);
   const parsedAmount = Number(amount) || 0;
   const withdrawGoldCost = Math.round(parsedAmount * WITHDRAW_GOLD_PER_USDT);
+  const networkFeeUsd = network === 'USDT-Polygon' ? 0.2 : 0.25;
+  const netReceiveUsd = Math.max(parsedAmount - networkFeeUsd, 0);
   const isCooldownActive = withdrawCooldownSeconds > 0;
   const latestTreasury = treasuryLedger[0];
   const maxWithdrawUsd = Math.floor(
@@ -467,8 +469,8 @@ useEffect(() => {
               <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
                 Payout Network
               </p>
-              <div className="mt-1 grid grid-cols-2 gap-1.5">
-                {(['USDT-BEP20', 'USDT-TON'] as const).map((net) => (
+              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                {(['USDT-BEP20', 'USDT-TON', 'USDT-Polygon'] as const).map((net) => (
                   <button
                     key={net}
                     type="button"
@@ -479,7 +481,7 @@ useEffect(() => {
                         : 'border-amber-800/25 bg-white/55 text-amber-900/75'
                     }`}
                   >
-                    {net === 'USDT-BEP20' ? 'USDT · BEP20' : 'USDT · TON'}
+                    {net === 'USDT-BEP20' ? 'USDT · BEP20' : net === 'USDT-TON' ? 'USDT · TON' : 'USDT · Polygon'}
                   </button>
                 ))}
               </div>
@@ -533,6 +535,14 @@ useEffect(() => {
               <li className="flex items-center justify-between">
                 <span>Minimum withdrawal</span>
                 <span>$1 ({WITHDRAW_GOLD_PER_USDT.toLocaleString()} G)</span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span>Network fee</span>
+                <span>${networkFeeUsd.toFixed(2)}</span>
+              </li>
+              <li className="flex items-center justify-between text-[11px] text-cyan-950">
+                <span>You receive</span>
+                <span>${netReceiveUsd.toFixed(2)} USDT</span>
               </li>
               <li className="flex items-center justify-between">
                 <span>Daily limit</span>
