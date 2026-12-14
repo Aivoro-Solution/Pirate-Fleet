@@ -245,7 +245,7 @@ function accrueBetween(
 }
 
 /**
- * Settle any expired 75-day crew contracts on a harbor before snapshot accrual.
+ * Settle any expired 100-day crew contracts on a harbor before snapshot accrual.
  */
 function settleAndAccrue(
   hp: HarborProgress,
@@ -474,7 +474,7 @@ export function usePirateGame(initialStartParam?: string) {
     }
   }, [state]);
 
-  // 250ms ticker: live 4-decimal UI clock + UTC midnight reset + 75d contract expiry checks
+  // 250ms ticker: live 4-decimal UI clock + UTC midnight reset + 100d contract expiry checks
   useEffect(() => {
     const interval = window.setInterval(() => {
       const current = Date.now();
