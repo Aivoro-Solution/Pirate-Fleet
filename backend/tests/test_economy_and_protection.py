@@ -396,47 +396,78 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
     assert state.transactions[0].tx_type == "withdraw"
 
 
-def test_heleket_webhook_signature_credit_and_duplicate(db_session, monkeypatch):
-    from src.config.settings import settings
-    from src.services import heleket
+def test_oxapay_webhook_signature_credit_and_duplicate(db_session, monkeypatch):
+    import hashlib
+    import hmac as hmac_mod
+    import json as json_mod
 
-    monkeypatch.setattr(settings, "heleket_merchant_id", "test-merchant")
-    monkeypatch.setattr(settings, "heleket_payment_api_key", "test-payment-key")
+    from src.config.settings import settings
+    from src.services import oxapay
+
+    monkeypatch.setattr(settings, "oxapay_merchant_api_key", "test-merchant-key")
     # Avoid real Telegram notification in tests.
     monkeypatch.setattr(game_service, "_notify_admin", lambda text: None)
 
-    game_service.init_or_get_user(db_session, telegram_id=515151, username="heleket_test")
+    game_service.init_or_get_user(db_session, telegram_id=515151, username="oxapay_test")
     payload = {
-        "type": "wallet",
-        "uuid": "test-uuid-1",
-        "order_id": "pf_515151_USDT_BEP20",
-        "amount": "5.00000000",
-        "payment_amount": "5.00000000",
-        "payment_amount_usd": "5.00",
+        "track_id": "151811887",
+        "status": "Paid",
+        "type": "static_address",
+        "amount": 5.0,
+        "value": 5.0,
         "currency": "USDT",
-        "network": "BSC",
-        "status": "paid",
-        "txid": "test-tx-1",
+        "order_id": "pf_515151_USDT_BEP20",
+        "txs": [{"status": "confirmed", "tx_hash": "test-tx-1", "received_amount": 4.98,
+                 "value": 5.0, "currency": "USDT", "network": "Binance Smart Chain"}],
     }
-    payload["sign"] = heleket.sign_payload(payload, "test-payment-key")
-    assert heleket.verify_webhook_signature(payload) is True
+    raw = json_mod.dumps(payload).encode()
+    good_hmac = hmac_mod.new(b"test-merchant-key", raw, hashlib.sha512).hexdigest()
+    assert oxapay.verify_webhook_signature(raw, good_hmac) is True
+    assert oxapay.verify_webhook_signature(raw, "0" * 128) is False
+    assert oxapay.verify_webhook_signature(raw, None) is False
 
-    bad = dict(payload, sign="0" * 32)
-    assert heleket.verify_webhook_signature(bad) is False
-
-    result = heleket.handle_webhook(db_session, payload)
+    result = oxapay.handle_webhook(db_session, payload)
     assert result == {"status": "credited"}
     user = db_session.query(User).filter_by(telegram_id=515151).one()
     assert float(user.gold_balance) == 50_000.0
 
     # Duplicate delivery must not credit twice.
-    result = heleket.handle_webhook(db_session, payload)
+    result = oxapay.handle_webhook(db_session, payload)
     assert result == {"status": "duplicate"}
     db_session.refresh(user)
     assert float(user.gold_balance) == 50_000.0
 
     # Below-minimum and unpaid webhooks are ignored.
-    small = dict(payload, uuid="test-uuid-2", txid="test-tx-2", payment_amount_usd="0.50")
-    assert heleket.handle_webhook(db_session, small) == {"status": "ignored"}
-    unpaid = dict(payload, uuid="test-uuid-3", txid="test-tx-3", status="process")
-    assert heleket.handle_webhook(db_session, unpaid) == {"status": "ignored"}
+    small = dict(payload, track_id="2", value=0.5,
+                 txs=[{"status": "confirmed", "tx_hash": "test-tx-2"}])
+    assert oxapay.handle_webhook(db_session, small) == {"status": "ignored"}
+    unpaid = dict(payload, track_id="3", status="Paying",
+                  txs=[{"status": "confirming", "tx_hash": "test-tx-3"}])
+    assert oxapay.handle_webhook(db_session, unpaid) == {"status": "ignored"}
+
+
+def test_public_payouts_only_completed_and_masked(db_session):
+    from decimal import Decimal as D
+    from src.models.entities import Withdrawal
+
+    user = User(telegram_id=7559134196, username="LalitSharma97")
+    anon = User(telegram_id=1234567890, username=None)
+    db_session.add_all([user, anon])
+    db_session.flush()
+    db_session.add_all([
+        Withdrawal(user_id=user.id, amount_gold=D("50000"), amount_usdt=D("1"),
+                   network="USDT-TON", address="UQsecretaddress", status="PENDING"),
+        Withdrawal(user_id=anon.id, amount_gold=D("100000"), amount_usdt=D("2"),
+                   network="USDT-BEP20", address="0xsecretaddress", status="COMPLETED",
+                   tx_hash="0xabc123"),
+    ])
+    db_session.commit()
+
+    result = game_service.get_public_payouts(db_session)
+    assert len(result.payouts) == 1
+    payout = result.payouts[0]
+    assert payout.player == "Captain #7890"
+    assert payout.amount_usdt == 2.0
+    assert payout.tx_hash == "0xabc123"
+    assert "secretaddress" not in payout.model_dump_json()
+    assert game_service.mask_player_name("LalitSharma97", 7559134196) == "La***"
