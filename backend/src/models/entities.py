@@ -63,6 +63,16 @@ class User(Base):
     daily_ad_date: Mapped[date] = mapped_column(Date, nullable=False, default=utc_today)
     daily_treasure_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_boost_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_bonus_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_free_crew_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_hold_fill_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    daily_extra_treasure_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Server-side harbor unlock discount earned by watching an ad:
+    # bound to one map, expires, and is cleared on use.
+    unlock_discount_map_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    unlock_discount_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     total_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     ad_claim_credits: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_ad_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -102,6 +112,7 @@ class CrewContract(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     map_id: Mapped[int] = mapped_column(ForeignKey("maps.id"), nullable=False, index=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, default="hire")
     is_permanent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     hired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
