@@ -7,6 +7,13 @@ WITHDRAW_GOLD_PER_USDT = 50_000
 MIN_DEPOSIT_USDT = 1.0
 MIN_WITHDRAW_GOLD = 50_000
 MIN_DEPOSIT_FOR_WITHDRAW_USDT = Decimal("10")
+# OxaPay payout network fees, deducted from the user's withdrawal amount.
+WITHDRAWAL_NETWORK_FEES_USDT = {
+    "USDT-BEP20": Decimal("0.25"),
+    "USDT-TON": Decimal("0.25"),
+    "USDT-Polygon": Decimal("0.20"),
+}
+MIN_NET_WITHDRAW_USDT = Decimal("0.50")
 
 CLAIM_MAIN_SPLIT = Decimal("0.80")
 CLAIM_UPGRADE_SPLIT = Decimal("0.20")
