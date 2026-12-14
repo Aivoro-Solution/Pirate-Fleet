@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { getDepositAddressApi } from '../../services/api';
+import { getDepositAddressApi, getPricesApi } from '../../services/api';
 import { TonConnectButton, TonConnectUIProvider, useTonAddress, useTonConnectUI } from '@tonconnect/ui-react';
 import { buildUsdtTransferPayload, getSenderJettonWallet } from '../../services/ton';
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
@@ -68,6 +68,18 @@ interface WalletTabProps {
   onVerifyTonDeposit: (amountUsdt: number) => Promise<{ ok: boolean; error?: string }>;
 }
 
+/** Minimum deposit in coin amount for a USD minimum, with a small buffer
+ *  so fees/price moves don't drop it below the minimum. Rounded up to
+ *  3 significant figures (21.6 DOGE, 3.70 TRX, 0.00231 BNB...). */
+function formatMinCoinAmount(minUsd: number, priceUsd: number): string {
+  const raw = (minUsd / priceUsd) * 1.03;
+  const magnitude = Math.floor(Math.log10(raw));
+  const step = Math.pow(10, magnitude - 2);
+  const rounded = Math.ceil(raw / step) * step;
+  const decimals = Math.max(0, 2 - magnitude);
+  return rounded.toFixed(decimals);
+}
+
 function truncateAddress(address: string): string {
   if (address.length <= 22) return address;
   return `${address.slice(0, 11)}…${address.slice(-9)}`;
@@ -98,6 +110,7 @@ function WalletTabInner({
   const [addressLoading, setAddressLoading] = useState(false);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [prices, setPrices] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (mode !== 'deposit') return;
@@ -123,6 +136,21 @@ function WalletTabInner({
       cancelled = true;
     };
   }, [mode, depositOption]);
+
+useEffect(() => {
+    if (mode !== 'deposit') return;
+    let cancelled = false;
+    getPricesApi()
+      .then((res) => {
+        if (!cancelled && res.prices) setPrices(res.prices);
+      })
+      .catch(() => {
+        // Prices are optional; the minimum text falls back to dollars.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   const handleCopyAddress = async () => {
     if (!depositAddress) return;
@@ -432,8 +460,22 @@ function WalletTabInner({
                     <span>
                       Send at least{' '}
                       <b>
-                        ${depositOption.currency === 'USDT' && depositOption.network === 'TRC20' ? 5 : 1}{' '}
-                        worth of {depositOption.label}
+                        {(() => {
+                          const minUsd =
+                            depositOption.currency === 'USDT' && depositOption.network === 'TRC20'
+                              ? 5
+                              : 1;
+                          const priceKey =
+                            depositOption.currency === 'TON' ? 'GRAM' : depositOption.currency;
+                          const price = prices[priceKey];
+                          if (depositOption.currency === 'USDT') {
+                            return `${minUsd} USDT (~$${minUsd})`;
+                          }
+                          if (price && price > 0) {
+                            return `${formatMinCoinAmount(minUsd, price)} ${depositOption.label} (~$${minUsd})`;
+                          }
+                          return `$${minUsd} worth of ${depositOption.label}`;
+                        })()}
                       </b>{' '}
                       on the{' '}
                       <b>{depositOption.network}</b> network only. Sending on the wrong
