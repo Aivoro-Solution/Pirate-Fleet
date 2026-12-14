@@ -120,7 +120,9 @@ class Withdrawal(Base):
     network: Mapped[str] = mapped_column(String(24), nullable=False)
     address: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    tx_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class WalletTransaction(Base):
@@ -197,7 +199,7 @@ class SupportTicket(Base):
 
 
 class DepositAddress(Base):
-    """Per-user static Heleket deposit address for one currency/network pair."""
+    """Per-user static OxaPay deposit address for one currency/network pair."""
 
     __tablename__ = "deposit_addresses"
     __table_args__ = (
@@ -209,6 +211,6 @@ class DepositAddress(Base):
     currency: Mapped[str] = mapped_column(String(16), nullable=False)
     network: Mapped[str] = mapped_column(String(24), nullable=False)
     address: Mapped[str] = mapped_column(String(256), nullable=False)
-    heleket_uuid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider_track_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     order_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
