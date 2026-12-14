@@ -15,7 +15,6 @@ import { HarborScene } from './scenes/HarborScene';
 import {
   initTelegramApp,
   TelegramUserContext,
-  TEST_RESET_TELEGRAM_ID,
   triggerHaptic,
 } from './services/telegram';
 import { NavTab } from './types/game';
@@ -83,7 +82,6 @@ export function App() {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
-    resetGame,
   } = usePirateGame(tgUser.startParam);
 
   useEffect(() => {
@@ -169,9 +167,7 @@ export function App() {
           isMusicMuted={isMusicMuted}
           isMusicPlaying={isMusicPlaying}
           t={t}
-          showRestart={tgUser.id === TEST_RESET_TELEGRAM_ID}
           onToggleMusic={toggleMusic}
-          onResetGame={resetGame}
         />
 
         {/* Captain's Log Modal: Profile, Ranking, Contacts, Language & User Guide */}
