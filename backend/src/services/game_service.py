@@ -1620,14 +1620,17 @@ def deposit_usdt(
     amount_usdt: float,
     now: datetime | None = None,
     tx_hash: str | None = None,
+    gross_amount_usdt: float | None = None,
 ) -> GameStateResponse:
     """
-    Confirm USDT deposit ($1.00 min, $1 = 10,000 Gold):
+    Confirm USDT deposit ($1.00 min gross, $1 = 10,000 Gold; amount_usdt is
+    the net credited after provider fees, gross_amount_usdt is what the
+    player sent and is what the minimum is checked against):
     - Logs 70% Prize Pool / 10% Referral Pool / 20% Admin Net Margin in treasury_ledger.
     - Credits 5% referral deposit commission to referrer's partner_balance.
     """
     now = now or _now_utc()
-    if amount_usdt < MIN_DEPOSIT_USDT:
+    if (gross_amount_usdt if gross_amount_usdt is not None else amount_usdt) < MIN_DEPOSIT_USDT - 0.001:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Minimum deposit is $1.00 USDT",
