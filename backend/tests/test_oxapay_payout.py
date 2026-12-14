@@ -105,3 +105,16 @@ def test_missing_key_keeps_manual_flow(db_session, monkeypatch):
         oxapay_payout.create_payout(db_session, w)
     db_session.refresh(w)
     assert w.status == "PENDING"  # manual complete-withdrawal flow untouched
+
+
+def test_payout_confirmation_format():
+    from decimal import Decimal
+    from src.models.entities import Withdrawal as W
+    w = W(user_id=1, amount_gold=Decimal("50000"), amount_usdt=Decimal("1"),
+          network="USDT-TON", address="UQtest", status="COMPLETED", tx_hash="abc123")
+    text = oxapay_payout.payout_confirmation_text(w)
+    assert text.startswith("🎉 Payout sent!")
+    assert "Amount in coins: 50 000" in text
+    assert "Payout method: USDT TON" in text
+    assert "https://tonviewer.com/transaction/abc123" in text
+    assert oxapay_payout.format_coins(1507) == "1 507"
