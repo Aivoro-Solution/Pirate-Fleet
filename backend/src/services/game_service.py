@@ -45,7 +45,15 @@ from src.services.economy import (
     CREW_CONTRACT_DAYS,
     DEPOSIT_GOLD_PER_USDT,
     FREE_DAILY_CLAIM_LIMIT,
+    DAILY_BONUS_AD_REWARD_GOLD,
+    EXTRA_TREASURE_AD_REWARD_GOLD,
+    FREE_CREW_AD_CREW,
+    FREE_CREW_AD_DURATION_SECONDS,
     MAX_BOOST_ADS_PER_DAY,
+    MAX_DAILY_BONUS_ADS_PER_DAY,
+    MAX_EXTRA_TREASURE_ADS_PER_DAY,
+    MAX_FREE_CREW_ADS_PER_DAY,
+    MAX_HOLD_FILL_ADS_PER_DAY,
     MAX_HOLD_LEVEL,
     MAX_TOTAL_ADS_PER_DAY,
     MAX_TREASURE_ADS_PER_DAY,
@@ -60,6 +68,8 @@ from src.services.economy import (
     REFERRAL_REQUIRED_CLAIMS_FOR_BONUS,
     REFERRAL_SIGNUP_BONUS_GOLD,
     TREASURE_AD_REWARD_GOLD,
+    UNLOCK_DISCOUNT_RATE,
+    UNLOCK_DISCOUNT_TTL_SECONDS,
     TREASURY_ADMIN_MARGIN_PCT,
     TREASURY_PRIZE_POOL_PCT,
     TREASURY_REFERRAL_POOL_PCT,
@@ -381,6 +391,10 @@ def _reset_daily_counters_if_needed(user: User, now: datetime) -> None:
         user.daily_ad_count = 0
         user.daily_treasure_ad_count = 0
         user.daily_boost_ad_count = 0
+        user.daily_bonus_ad_count = 0
+        user.daily_free_crew_ad_count = 0
+        user.daily_hold_fill_ad_count = 0
+        user.daily_extra_treasure_ad_count = 0
 
 
 def _lock_user(db: Session, telegram_id: int) -> User:
@@ -593,8 +607,33 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         max_qty, max_cost = calc_max_affordable_crew(
             m.base_pirate_cost, crew_count, m.max_crew, total_spendable
         )
-        map_contracts = contracts_by_map.get(m.id, [])
+        map_contracts = sorted(
+            contracts_by_map.get(m.id, []),
+            key=lambda c: ensure_utc(c.expires_at) if c.expires_at else ensure_utc(now),
+        )
         next_exp = map_contracts[0].expires_at if map_contracts else None
+        free_crew_contracts = [
+            c for c in map_contracts
+            if getattr(c, "kind", "hire") == "ad_free"
+            and c.expires_at is not None
+            and ensure_utc(c.expires_at) > ensure_utc(now)
+        ]
+        free_crew_count = sum(c.quantity for c in free_crew_contracts)
+        free_crew_remaining = (
+            max(0, int((ensure_utc(free_crew_contracts[0].expires_at) - ensure_utc(now)).total_seconds()))
+            if free_crew_contracts else 0
+        )
+        discount_active = (
+            not unlocked
+            and user.unlock_discount_map_id == m.id
+            and user.unlock_discount_expires_at is not None
+            and ensure_utc(user.unlock_discount_expires_at) > ensure_utc(now)
+        )
+        discounted_cost = (
+            int((Decimal(m.unlock_cost) * (Decimal("1") - UNLOCK_DISCOUNT_RATE)).to_integral_value(rounding="ROUND_CEILING"))
+            if discount_active
+            else None
+        )
 
         map_responses.append(
             MapStateResponse(
@@ -623,8 +662,16 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
                 boost_active=boost_active,
                 boost_remaining_seconds=boost_remaining,
                 boost_eligible=(m.id in BOOST_ELIGIBLE_MAP_IDS),
+                unlock_discount_active=discount_active,
+                discounted_unlock_cost=discounted_cost,
+                unlock_discount_expires_at=(
+                    ensure_utc(user.unlock_discount_expires_at) if discount_active else None
+                ),
                 next_contract_expires_at=next_exp,
+                next_contract_quantity=map_contracts[0].quantity if map_contracts else None,
                 active_contract_count=len(map_contracts),
+                free_crew_count=free_crew_count,
+                free_crew_remaining_seconds=free_crew_remaining,
             )
         )
 
@@ -687,6 +734,14 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         max_treasure_ads_per_day=MAX_TREASURE_ADS_PER_DAY,
         daily_boost_ad_count=user.daily_boost_ad_count,
         max_boost_ads_per_day=MAX_BOOST_ADS_PER_DAY,
+        daily_bonus_ad_count=user.daily_bonus_ad_count,
+        max_daily_bonus_ads_per_day=MAX_DAILY_BONUS_ADS_PER_DAY,
+        daily_free_crew_ad_count=user.daily_free_crew_ad_count,
+        max_free_crew_ads_per_day=MAX_FREE_CREW_ADS_PER_DAY,
+        daily_hold_fill_ad_count=user.daily_hold_fill_ad_count,
+        max_hold_fill_ads_per_day=MAX_HOLD_FILL_ADS_PER_DAY,
+        daily_extra_treasure_ad_count=user.daily_extra_treasure_ad_count,
+        max_extra_treasure_ads_per_day=MAX_EXTRA_TREASURE_ADS_PER_DAY,
         ad_cooldown_remaining_seconds=ad_cooldown_sec,
         daily_streak=user.daily_streak,
         daily_streak_claimed_date=(
@@ -793,6 +848,10 @@ def init_or_get_user(
         daily_ad_date=ensure_utc(now).date(),
         daily_treasure_ad_count=0,
         daily_boost_ad_count=0,
+        daily_bonus_ad_count=0,
+        daily_free_crew_ad_count=0,
+        daily_hold_fill_ad_count=0,
+        daily_extra_treasure_ad_count=0,
         ad_claim_credits=0,
         created_at=now,
     )
@@ -838,6 +897,7 @@ def unlock_map(
     db: Session,
     telegram_id: int,
     map_id: int,
+    use_discount: bool = False,
     now: datetime | None = None,
 ) -> GameStateResponse:
     now = now or _now_utc()
@@ -858,6 +918,20 @@ def unlock_map(
             )
 
     cost_dec = Decimal(map_cfg.unlock_cost)
+    if use_discount:
+        discount_valid = (
+            user.unlock_discount_map_id == map_id
+            and user.unlock_discount_expires_at is not None
+            and ensure_utc(user.unlock_discount_expires_at) > ensure_utc(now)
+        )
+        if not discount_valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Harbor discount expired. Watch an ad again to get 20% off.",
+            )
+        cost_dec = (cost_dec * (Decimal("1") - UNLOCK_DISCOUNT_RATE)).quantize(
+            Decimal("1"), rounding="ROUND_CEILING"
+        )
     try:
         next_upgrade, next_main = split_spend_balances(
             user.upgrade_gold_balance, user.gold_balance, cost_dec
@@ -867,6 +941,9 @@ def unlock_map(
 
     user.upgrade_gold_balance = next_upgrade
     user.gold_balance = next_main
+    if user.unlock_discount_map_id == map_id:
+        user.unlock_discount_map_id = None
+        user.unlock_discount_expires_at = None
     db.add(
         UserMap(
             user_id=user.id,
@@ -1145,6 +1222,10 @@ def create_ad_session(
     """Issue a one-time ad-watch session token (stored hashed)."""
     now = now or _now_utc()
     user = _lock_user(db, telegram_id)
+    _reset_daily_counters_if_needed(user, now)
+    # Fail fast so the player never watches an ad that cannot pay out
+    # (daily cap, cooldown, placement limit or ineligible map).
+    _validate_ad_placement(db, user, placement, map_id, now)
     token = secrets.token_urlsafe(32)
     db.add(
         AdSession(
@@ -1159,11 +1240,11 @@ def create_ad_session(
     return token
 
 
-def _redeem_ad_session(
+def _check_ad_session(
     db: Session, user: User, placement: str, session_token: str | None, now: datetime
-) -> None:
-    """Validate + burn an ad session: right user/placement, watched long
-    enough, not expired, never used before."""
+) -> AdSession:
+    """Validate an ad session without burning it yet: right
+    user/placement, watched long enough, not expired, never used."""
     if not session_token:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -1189,7 +1270,156 @@ def _redeem_ad_session(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Ad session expired, please watch again.",
         )
+    return row
+
+
+def _redeem_ad_session(
+    db: Session, user: User, placement: str, session_token: str | None, now: datetime
+) -> None:
+    row = _check_ad_session(db, user, placement, session_token, now)
     row.used_at = ensure_utc(now)
+
+
+AD_PLACEMENTS = (
+    "claim",
+    "treasure",
+    "boost",
+    "daily_bonus",
+    "unlock_discount",
+    "free_crew",
+    "hold_fill",
+    "extra_treasure",
+)
+
+
+def _validate_ad_placement(
+    db: Session, user: User, placement: str, map_id: int | None, now: datetime
+) -> dict:
+    """Check total cap, cooldown and placement-specific eligibility.
+
+    Raises HTTPException with a player-facing English message. Returns a
+    context dict with the locked map rows the reward will need. Called
+    both when the ad session is issued and again before the reward is
+    credited, so an ineligible ad is never shown and a session token is
+    never burned on a reward that cannot pay out.
+    """
+    if placement not in AD_PLACEMENTS:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ad placement")
+    if user.daily_ad_count >= MAX_TOTAL_ADS_PER_DAY:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Daily limit of 8 rewarded ads reached",
+        )
+    cooldown = _compute_ad_cooldown_seconds(user, now)
+    if cooldown > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Ad cooldown active ({cooldown}s remaining)",
+        )
+
+    ctx: dict = {}
+    if placement == "treasure":
+        if user.daily_treasure_ad_count >= MAX_TREASURE_ADS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Daily limit of 5 Treasure Ads reached",
+            )
+    elif placement == "daily_bonus":
+        if user.daily_bonus_ad_count >= MAX_DAILY_BONUS_ADS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Daily Bonus already claimed today",
+            )
+    elif placement == "extra_treasure":
+        if user.daily_treasure_ad_count < MAX_TREASURE_ADS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Extra Treasure unlocks after 5 Treasure Ads today",
+            )
+        if user.daily_extra_treasure_ad_count >= MAX_EXTRA_TREASURE_ADS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Extra Treasure already claimed today",
+            )
+    elif placement in ("boost", "free_crew", "hold_fill", "unlock_discount"):
+        target_map_id = map_id or 1
+        map_cfg = db.get(MapConfig, target_map_id)
+        if map_cfg is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Map not found")
+        user_map = _lock_user_map(db, user.id, target_map_id)
+        ctx["map_cfg"] = map_cfg
+        ctx["user_map"] = user_map
+        ctx["target_map_id"] = target_map_id
+        if placement == "boost":
+            if user.daily_boost_ad_count >= MAX_BOOST_ADS_PER_DAY:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Daily limit of 3 Speed Boost Ads reached",
+                )
+            if target_map_id not in BOOST_ELIGIBLE_MAP_IDS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="2x Speed Booster ad is enabled ONLY on Maps 1 and 2",
+                )
+            if user_map is None:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
+        elif placement == "free_crew":
+            if user.daily_free_crew_ad_count >= MAX_FREE_CREW_ADS_PER_DAY:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Daily limit of 2 Free Crew Ads reached",
+                )
+            if user_map is None:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
+            if user_map.crew_count >= map_cfg.max_crew:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Crew is already maxed on this harbor",
+                )
+        elif placement == "hold_fill":
+            if user.daily_hold_fill_ad_count >= MAX_HOLD_FILL_ADS_PER_DAY:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Daily limit of 2 Instant Hold Fill Ads reached",
+                )
+            if user_map is None:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
+            cap = calc_hold_capacity(map_cfg.base_hold, user_map.hold_level)
+            stored = Decimal(user_map.stored_unclaimed_gold)
+            pending = compute_pending_gold(
+                stored_unclaimed_gold=stored,
+                last_claimed_at=user_map.last_claimed_at,
+                crew_count=user_map.crew_count,
+                loot_per_pirate_per_day=map_cfg.loot_per_pirate_per_day,
+                hold_capacity=cap,
+                now=now,
+                boost_expires_at=user_map.boost_expires_at,
+            )
+            if stored + pending >= Decimal(cap):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Hold is already full. Claim your Gold first.",
+                )
+        elif placement == "unlock_discount":
+            if user_map is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail="Map already unlocked"
+                )
+            if target_map_id > 1 and _lock_user_map(db, user.id, target_map_id - 1) is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Unlock map {target_map_id - 1} first",
+                )
+            if (
+                user.unlock_discount_map_id == target_map_id
+                and user.unlock_discount_expires_at is not None
+                and ensure_utc(user.unlock_discount_expires_at) > ensure_utc(now)
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="20% harbor discount is already active",
+                )
+    return ctx
 
 
 def process_ad_reward(
@@ -1204,24 +1434,25 @@ def process_ad_reward(
     now: datetime | None = None,
 ) -> AdRewardResponse:
     """
-    Rewarded ad reward callback:
-    - Enforces max 8 total ads/day (UTC reset) and 2-minute cooldown between ads.
-    - treasure: max 5/day, grants +500 Gold to upgrade_gold_balance.
-    - boost: max 3/day, doubles mining speed for 1h on Maps 1 & 2 only.
-    - claim: credits +1 ad_claim_credits for Map 1 free-user 6th+ claims.
+    Rewarded ad reward callback (Monetag zone 12492096):
+    - Enforces max 8 total ads/day (UTC reset) and 2-minute cooldown.
+    - claim: +1 ad claim credit. treasure: 5/day, +500 Upgrade Gold.
+    - boost: 3/day, 2x mining 1h on Maps 1 & 2.
+    - daily_bonus: 1/day, +2,000 Gold. extra_treasure: 1/day after the
+      5 Treasure Ads, +250 Upgrade Gold.
+    - free_crew: 2/day, +20 crew for 1h on the chosen harbor.
+    - hold_fill: 2/day, instantly fills the chosen harbor's Hold.
+    - unlock_discount: 20% off the chosen harbor unlock for 10 minutes,
+      stored server-side and cleared on use.
     """
     now = now or _now_utc()
     if secret is not None and not hmac.compare_digest(secret, settings.ad_postback_secret):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid ad postback secret")
-
-    if placement not in ("claim", "treasure", "boost"):
+    if placement not in AD_PLACEMENTS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ad placement")
 
     user = _lock_user(db, telegram_id)
     _reset_daily_counters_if_needed(user, now)
-
-    if require_session:
-        _redeem_ad_session(db, user, placement, session_token, now)
 
     if transaction_id:
         dup = db.execute(
@@ -1238,55 +1469,78 @@ def process_ad_reward(
                 state=state,
             )
 
-    if user.daily_ad_count >= MAX_TOTAL_ADS_PER_DAY:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Daily limit of 8 rewarded ads reached",
-        )
+    # Session validity first (reused/forged token = 403), then placement
+    # eligibility, and only burn the token once both pass.
+    session_row = None
+    if require_session:
+        session_row = _check_ad_session(db, user, placement, session_token, now)
+    ctx = _validate_ad_placement(db, user, placement, map_id, now)
+    if session_row is not None:
+        session_row.used_at = ensure_utc(now)
 
-    cooldown = _compute_ad_cooldown_seconds(user, now)
-    if cooldown > 0:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Ad cooldown active ({cooldown}s remaining)",
-        )
-
-    reward_gold = Decimal("0")
+    reward_upgrade = Decimal("0")
+    reward_main = Decimal("0")
     boost_until: datetime | None = None
+    discount_expires: datetime | None = None
+    free_crew_added = 0
+    free_crew_expires: datetime | None = None
+    map_cfg = ctx.get("map_cfg")
+    user_map = ctx.get("user_map")
+    target_map_id = ctx.get("target_map_id", map_id)
 
     if placement == "treasure":
-        if user.daily_treasure_ad_count >= MAX_TREASURE_ADS_PER_DAY:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Daily limit of 5 Treasure Ads reached",
-            )
-        reward_gold = TREASURE_AD_REWARD_GOLD
-        user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_gold
+        reward_upgrade = TREASURE_AD_REWARD_GOLD
+        user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_upgrade
         user.daily_treasure_ad_count += 1
-
+    elif placement == "extra_treasure":
+        reward_upgrade = EXTRA_TREASURE_AD_REWARD_GOLD
+        user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_upgrade
+        user.daily_extra_treasure_ad_count += 1
+    elif placement == "daily_bonus":
+        reward_main = DAILY_BONUS_AD_REWARD_GOLD
+        user.gold_balance = Decimal(user.gold_balance) + reward_main
+        user.daily_bonus_ad_count += 1
     elif placement == "boost":
-        if user.daily_boost_ad_count >= MAX_BOOST_ADS_PER_DAY:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Daily limit of 3 Speed Boost Ads reached",
-            )
-        target_map_id = map_id or 1
-        if target_map_id not in BOOST_ELIGIBLE_MAP_IDS:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="2x Speed Booster ad is enabled ONLY on Maps 1 and 2",
-            )
-        map_cfg = db.get(MapConfig, target_map_id)
-        user_map = _lock_user_map(db, user.id, target_map_id)
-        if map_cfg is None or user_map is None:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
-
         _settle_expired_contracts(db, user_map, map_cfg, now)
         snapshot_accrue_user_map(user_map, map_cfg, now)
         boost_until = ensure_utc(now) + timedelta(seconds=BOOST_DURATION_SECONDS)
         user_map.boost_expires_at = boost_until
         user.daily_boost_ad_count += 1
-
+    elif placement == "free_crew":
+        _settle_expired_contracts(db, user_map, map_cfg, now)
+        snapshot_accrue_user_map(user_map, map_cfg, now)
+        free_crew_added = min(FREE_CREW_AD_CREW, map_cfg.max_crew - user_map.crew_count)
+        if free_crew_added <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Crew is already maxed on this harbor",
+            )
+        free_crew_expires = ensure_utc(now) + timedelta(seconds=FREE_CREW_AD_DURATION_SECONDS)
+        user_map.crew_count += free_crew_added
+        db.add(
+            CrewContract(
+                user_id=user.id,
+                map_id=target_map_id,
+                quantity=free_crew_added,
+                kind="ad_free",
+                is_permanent=False,
+                hired_at=now,
+                expires_at=free_crew_expires,
+                settled_expired=False,
+            )
+        )
+        user.daily_free_crew_ad_count += 1
+    elif placement == "hold_fill":
+        _settle_expired_contracts(db, user_map, map_cfg, now)
+        snapshot_accrue_user_map(user_map, map_cfg, now)
+        cap = calc_hold_capacity(map_cfg.base_hold, user_map.hold_level)
+        user_map.stored_unclaimed_gold = Decimal(cap)
+        user_map.last_claimed_at = ensure_utc(now)
+        user.daily_hold_fill_ad_count += 1
+    elif placement == "unlock_discount":
+        discount_expires = ensure_utc(now) + timedelta(seconds=UNLOCK_DISCOUNT_TTL_SECONDS)
+        user.unlock_discount_map_id = target_map_id
+        user.unlock_discount_expires_at = discount_expires
     elif placement == "claim":
         user.ad_claim_credits += 1
 
@@ -1297,8 +1551,8 @@ def process_ad_reward(
         AdView(
             user_id=user.id,
             placement=placement,
-            map_id=map_id,
-            reward_gold=reward_gold,
+            map_id=target_map_id,
+            reward_gold=reward_upgrade + reward_main,
             transaction_id=transaction_id,
             created_at=now,
         )
@@ -1307,13 +1561,17 @@ def process_ad_reward(
     state = build_game_state(db, user, now)
     return AdRewardResponse(
         placement=placement,
-        reward_upgrade_gold=float(reward_gold),
+        reward_upgrade_gold=float(reward_upgrade),
+        reward_gold=float(reward_main),
         boost_expires_at=boost_until,
+        discount_map_id=target_map_id if placement == "unlock_discount" else None,
+        discount_expires_at=discount_expires,
+        free_crew_added=free_crew_added,
+        free_crew_expires_at=free_crew_expires,
         ad_claim_credits=state.ad_claim_credits,
         daily_ad_count=state.daily_ad_count,
         state=state,
     )
-
 
 def deposit_usdt(
     db: Session,
@@ -1716,6 +1974,12 @@ def dev_reset_user(
     user.daily_ad_date = ensure_utc(now).date()
     user.daily_treasure_ad_count = 0
     user.daily_boost_ad_count = 0
+    user.daily_bonus_ad_count = 0
+    user.daily_free_crew_ad_count = 0
+    user.daily_hold_fill_ad_count = 0
+    user.daily_extra_treasure_ad_count = 0
+    user.unlock_discount_map_id = None
+    user.unlock_discount_expires_at = None
     user.total_ad_count = 0
     user.ad_claim_credits = 0
     user.last_ad_at = None
