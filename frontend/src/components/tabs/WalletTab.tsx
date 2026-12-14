@@ -430,7 +430,12 @@ function WalletTabInner({
                   <p className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1.5 text-[10px] font-bold leading-snug text-amber-900">
                     <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-amber-700" />
                     <span>
-                      Send at least <b>1 {depositOption.label}</b> (~1$) on the{' '}
+                      Send at least{' '}
+                      <b>
+                        ${depositOption.currency === 'USDT' && depositOption.network === 'TRC20' ? 5 : 1}{' '}
+                        worth of {depositOption.label}
+                      </b>{' '}
+                      on the{' '}
                       <b>{depositOption.network}</b> network only. Sending on the wrong
                       network will lose your funds.
                     </span>
