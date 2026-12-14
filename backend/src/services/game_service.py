@@ -53,7 +53,9 @@ from src.services.economy import (
     MAX_DAILY_BONUS_ADS_PER_DAY,
     MAX_EXTRA_TREASURE_ADS_PER_DAY,
     MAX_FREE_CREW_ADS_PER_DAY,
-    MAX_HOLD_FILL_ADS_PER_DAY,
+    HOLD_FILL_AD_COOLDOWN_SECONDS,
+    HOLD_FILL_ADS_REQUIRED,
+    MAX_HOLD_FILLS_PER_DAY,
     MAX_HOLD_LEVEL,
     MAX_TOTAL_ADS_PER_DAY,
     MAX_TREASURE_ADS_PER_DAY,
@@ -504,6 +506,17 @@ def _compute_ad_cooldown_seconds(user: User, now: datetime) -> int:
     return max(0, int((unlock_at - ensure_utc(now)).total_seconds()))
 
 
+def _compute_hold_fill_cooldown_seconds(user: User, now: datetime) -> int:
+    """Instant Hold Fill ads run on their own short cooldown so the
+    10-ad sequence is watchable in one sitting."""
+    if user.hold_fill_last_ad_at is None:
+        return 0
+    unlock_at = ensure_utc(user.hold_fill_last_ad_at) + timedelta(
+        seconds=HOLD_FILL_AD_COOLDOWN_SECONDS
+    )
+    return max(0, int((unlock_at - ensure_utc(now)).total_seconds()))
+
+
 def build_game_state(db: Session, user: User, now: datetime | None = None) -> GameStateResponse:
     now = now or _now_utc()
     _reset_daily_counters_if_needed(user, now)
@@ -741,7 +754,10 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         daily_free_crew_ad_count=user.daily_free_crew_ad_count,
         max_free_crew_ads_per_day=MAX_FREE_CREW_ADS_PER_DAY,
         daily_hold_fill_ad_count=user.daily_hold_fill_ad_count,
-        max_hold_fill_ads_per_day=MAX_HOLD_FILL_ADS_PER_DAY,
+        max_hold_fill_ads_per_day=MAX_HOLD_FILLS_PER_DAY,
+        hold_fill_progress=min(user.hold_fill_progress, HOLD_FILL_ADS_REQUIRED),
+        hold_fill_ads_required=HOLD_FILL_ADS_REQUIRED,
+        hold_fill_cooldown_remaining_seconds=_compute_hold_fill_cooldown_seconds(user, now),
         daily_extra_treasure_ad_count=user.daily_extra_treasure_ad_count,
         max_extra_treasure_ads_per_day=MAX_EXTRA_TREASURE_ADS_PER_DAY,
         ad_cooldown_remaining_seconds=ad_cooldown_sec,
@@ -1307,17 +1323,27 @@ def _validate_ad_placement(
     """
     if placement not in AD_PLACEMENTS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ad placement")
-    if user.daily_ad_count >= MAX_TOTAL_ADS_PER_DAY:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Daily limit of 8 rewarded ads reached",
-        )
-    cooldown = _compute_ad_cooldown_seconds(user, now)
-    if cooldown > 0:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Ad cooldown active ({cooldown}s remaining)",
-        )
+    if placement == "hold_fill":
+        # Hold Fill ads are counted separately (10 ads = 1 fill/day) and
+        # use their own 10-second cooldown instead of the 2-minute one.
+        cooldown = _compute_hold_fill_cooldown_seconds(user, now)
+        if cooldown > 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Wait {cooldown}s before the next Hold Fill ad",
+            )
+    else:
+        if user.daily_ad_count >= MAX_TOTAL_ADS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Daily limit of 8 rewarded ads reached",
+            )
+        cooldown = _compute_ad_cooldown_seconds(user, now)
+        if cooldown > 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Ad cooldown active ({cooldown}s remaining)",
+            )
 
     ctx: dict = {}
     if placement == "treasure":
@@ -1379,10 +1405,10 @@ def _validate_ad_placement(
                     detail="Crew is already maxed on this harbor",
                 )
         elif placement == "hold_fill":
-            if user.daily_hold_fill_ad_count >= MAX_HOLD_FILL_ADS_PER_DAY:
+            if user.daily_hold_fill_ad_count >= MAX_HOLD_FILLS_PER_DAY:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Daily limit of 2 Instant Hold Fill Ads reached",
+                    detail="Instant Hold Fill already used today. Come back tomorrow.",
                 )
             if user_map is None:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
@@ -1443,7 +1469,9 @@ def process_ad_reward(
     - daily_bonus: 1/day, +2,000 Gold. extra_treasure: 1/day after the
       5 Treasure Ads, +250 Upgrade Gold.
     - free_crew: 2/day, +20 crew for 1h on the chosen harbor.
-    - hold_fill: 2/day, instantly fills the chosen harbor's Hold.
+    - hold_fill: watch 10 ads (10s cooldown, not counted in the 8/day
+      cap) to fill the current harbor's Hold; 1 fill/day, progress
+      is kept across days until the fill happens.
     - unlock_discount: 20% off the chosen harbor unlock for 10 minutes,
       stored server-side and cleared on use.
     """
@@ -1485,6 +1513,7 @@ def process_ad_reward(
     boost_until: datetime | None = None
     discount_expires: datetime | None = None
     free_crew_added = 0
+    hold_filled = False
     free_crew_expires: datetime | None = None
     map_cfg = ctx.get("map_cfg")
     user_map = ctx.get("user_map")
@@ -1533,12 +1562,17 @@ def process_ad_reward(
         )
         user.daily_free_crew_ad_count += 1
     elif placement == "hold_fill":
-        _settle_expired_contracts(db, user_map, map_cfg, now)
-        snapshot_accrue_user_map(user_map, map_cfg, now)
-        cap = calc_hold_capacity(map_cfg.base_hold, user_map.hold_level)
-        user_map.stored_unclaimed_gold = Decimal(cap)
-        user_map.last_claimed_at = ensure_utc(now)
-        user.daily_hold_fill_ad_count += 1
+        user.hold_fill_progress += 1
+        user.hold_fill_last_ad_at = ensure_utc(now)
+        if user.hold_fill_progress >= HOLD_FILL_ADS_REQUIRED:
+            _settle_expired_contracts(db, user_map, map_cfg, now)
+            snapshot_accrue_user_map(user_map, map_cfg, now)
+            cap = calc_hold_capacity(map_cfg.base_hold, user_map.hold_level)
+            user_map.stored_unclaimed_gold = Decimal(cap)
+            user_map.last_claimed_at = ensure_utc(now)
+            user.daily_hold_fill_ad_count += 1
+            user.hold_fill_progress = 0
+            hold_filled = True
     elif placement == "unlock_discount":
         discount_expires = ensure_utc(now) + timedelta(seconds=UNLOCK_DISCOUNT_TTL_SECONDS)
         user.unlock_discount_map_id = target_map_id
@@ -1546,9 +1580,10 @@ def process_ad_reward(
     elif placement == "claim":
         user.ad_claim_credits += 1
 
-    user.daily_ad_count += 1
+    if placement != "hold_fill":
+        user.daily_ad_count += 1
+        user.last_ad_at = ensure_utc(now)
     user.total_ad_count += 1
-    user.last_ad_at = ensure_utc(now)
     db.add(
         AdView(
             user_id=user.id,
@@ -1570,6 +1605,8 @@ def process_ad_reward(
         discount_expires_at=discount_expires,
         free_crew_added=free_crew_added,
         free_crew_expires_at=free_crew_expires,
+        hold_fill_progress=state.hold_fill_progress,
+        hold_filled=hold_filled,
         ad_claim_credits=state.ad_claim_credits,
         daily_ad_count=state.daily_ad_count,
         state=state,
@@ -1998,6 +2035,8 @@ def dev_reset_user(
     user.daily_free_crew_ad_count = 0
     user.daily_hold_fill_ad_count = 0
     user.daily_extra_treasure_ad_count = 0
+    user.hold_fill_progress = 0
+    user.hold_fill_last_ad_at = None
     user.unlock_discount_map_id = None
     user.unlock_discount_expires_at = None
     user.total_ad_count = 0
