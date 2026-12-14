@@ -29,7 +29,7 @@ from src.models.schemas import (
     UnlockMapRequest,
     WithdrawRequest,
 )
-from src.services import game_service, oxapay
+from src.services import game_service, oxapay, oxapay_payout
 
 router = APIRouter(prefix="/api", tags=["pirate-fleet"])
 
@@ -314,6 +314,20 @@ async def oxapay_webhook(request: Request, db: Session = Depends(get_db)) -> Pla
     if isinstance(payload, dict):
         oxapay.handle_webhook(db, payload)
     # OxaPay expects HTTP 200 with body "ok" to stop retrying.
+    return PlainTextResponse("ok")
+
+
+@router.post("/oxapay/payout-webhook")
+async def oxapay_payout_webhook(request: Request, db: Session = Depends(get_db)) -> PlainTextResponse:
+    raw_body = await request.body()
+    if not oxapay_payout.verify_payout_signature(raw_body, request.headers.get("hmac")):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
+    try:
+        payload = json.loads(raw_body)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON")
+    if isinstance(payload, dict):
+        oxapay_payout.handle_payout_callback(db, payload)
     return PlainTextResponse("ok")
 
 
