@@ -1,4 +1,4 @@
-import { Anchor, CheckCircle2, Coins, Compass, Flame, Tv, Users, Zap } from 'lucide-react';
+import { Anchor, CheckCircle2, Coins, Compass, Flame, Tv, Users, Wallet, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { HarborConfig, QuestItem } from '../../types/game';
 import {
@@ -35,7 +35,16 @@ const ICONS = {
   coins: Coins,
   compass: Compass,
   users: Users,
+  wallet: Wallet,
 };
+
+function formatQuestProgress(quest: QuestItem): string {
+  const progress = Math.min(quest.progress, quest.target);
+  if (quest.unit === 'usd') {
+    return `$${progress.toFixed(2)}/$${quest.target}`;
+  }
+  return `${progress}/${quest.target}`;
+}
 
 export function QuestsTab({
   activeHarbor,
@@ -73,11 +82,14 @@ export function QuestsTab({
     window.setTimeout(() => setAdFeedback(null), 2600);
   };
 
-  const sortedQuests = [...quests].sort((a, b) => {
-    const aReady = !a.claimed && a.progress >= a.target ? 0 : a.claimed ? 2 : 1;
-    const bReady = !b.claimed && b.progress >= b.target ? 0 : b.claimed ? 2 : 1;
-    return aReady - bReady;
-  });
+  const sortQuests = (list: QuestItem[]) =>
+    [...list].sort((a, b) => {
+      const aReady = !a.claimed && a.progress >= a.target ? 0 : a.claimed ? 2 : 1;
+      const bReady = !b.claimed && b.progress >= b.target ? 0 : b.claimed ? 2 : 1;
+      return aReady - bReady;
+    });
+  const milestoneQuests = sortQuests(quests.filter((q) => q.category !== 'wallet'));
+  const walletQuests = sortQuests(quests.filter((q) => q.category === 'wallet'));
 
   return (
     <div className="space-y-2 max-h-[310px] overflow-y-auto pirate-scroll pr-1">
@@ -174,7 +186,20 @@ export function QuestsTab({
       </div>
 
       {/* Milestone Quests */}
-      {sortedQuests.map((quest) => {
+      {milestoneQuests.map(renderQuest)}
+
+      {/* Wallet Quests */}
+      {walletQuests.length > 0 && (
+        <p className="flex items-center gap-1 px-0.5 pt-1 text-[10px] font-extrabold tracking-wide text-amber-200">
+          <Wallet className="h-3.5 w-3.5" />
+          WALLET QUESTS
+        </p>
+      )}
+      {walletQuests.map(renderQuest)}
+    </div>
+  );
+
+  function renderQuest(quest: QuestItem) {
         const Icon = ICONS[quest.icon];
         const ratio = Math.min(1, quest.progress / quest.target);
         const isComplete = quest.progress >= quest.target;
@@ -204,7 +229,7 @@ export function QuestsTab({
                     />
                   </div>
                   <span className="text-[10px] font-extrabold text-amber-900 tabular-nums">
-                    {Math.min(quest.progress, quest.target)}/{quest.target}
+                    {formatQuestProgress(quest)}
                   </span>
                 </div>
               </div>
@@ -231,7 +256,5 @@ export function QuestsTab({
             )}
           </div>
         );
-      })}
-    </div>
-  );
+  }
 }
