@@ -110,7 +110,7 @@ class UserMap(Base):
 
 
 class CrewContract(Base):
-    """75-day validity contracts for hired crew batches (Map 1 starter 10 are permanent)."""
+    """100-day validity contracts for hired crew batches (Map 1 starter 10 are permanent)."""
 
     __tablename__ = "crew_contracts"
 
