@@ -259,6 +259,9 @@ export interface ApiDepositAddress {
   address: string;
 }
 
+export const getPricesApi = () =>
+  apiRequest<{ prices: Record<string, number> }>('/api/prices');
+
 export const getDepositAddressApi = (currency: string, network: string) =>
   apiRequest<ApiDepositAddress>('/api/wallet/deposit/address', {
     method: 'POST',
