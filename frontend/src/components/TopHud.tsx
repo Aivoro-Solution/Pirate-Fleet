@@ -3,13 +3,11 @@ import {
   Coins,
   Lock,
   Music,
-  RotateCcw,
   ScrollText,
   TrendingUp,
   Users,
   VolumeX,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { HarborConfig } from '../types/game';
 import { TranslationBundle } from '../utils/i18n';
 
@@ -26,7 +24,6 @@ interface TopHudProps {
   isMusicPlaying: boolean;
   t: TranslationBundle;
   onToggleMusic: () => void;
-  onResetGame: () => void;
 }
 
 function formatGoldShort(val: number): string {
@@ -49,25 +46,7 @@ export function TopHud({
   isMusicPlaying,
   t,
   onToggleMusic,
-  onResetGame,
 }: TopHudProps) {
-  const [confirmReset, setConfirmReset] = useState(false);
-
-  useEffect(() => {
-    if (!confirmReset) return;
-    const timer = window.setTimeout(() => setConfirmReset(false), 2600);
-    return () => window.clearTimeout(timer);
-  }, [confirmReset]);
-
-  const handleRestartClick = () => {
-    if (!confirmReset) {
-      setConfirmReset(true);
-      return;
-    }
-    setConfirmReset(false);
-    onResetGame();
-  };
-
   return (
     <header className="pointer-events-none relative z-20 flex flex-col px-3 pt-2 gap-1.5">
       {/* Row 1: Hanging Harbor Plank (Left) + Main Gold / USDT & Music Toggle (Top-Right) */}
@@ -160,21 +139,8 @@ export function TopHud({
         </div>
       </div>
 
-      {/* Row 3: Restart (Left) + Total Hourly Gold Rate (Right) */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          aria-label={confirmReset ? 'Confirm restart game' : 'Restart game'}
-          onClick={handleRestartClick}
-          className={`pointer-events-auto wood-plank-dark flex items-center gap-1 rounded-full px-2.5 py-0.5 active:scale-95 transition-all cursor-pointer ${
-            confirmReset ? 'ring-2 ring-rose-400/90 text-rose-200' : 'text-amber-100'
-          }`}
-        >
-          <RotateCcw className="h-3 w-3" strokeWidth={2.5} />
-          <span className="font-display text-[10px] tracking-wide text-outline-dark">
-            {confirmReset ? t.hud.confirm : t.hud.restart}
-          </span>
-        </button>
+      {/* Row 3: Total Hourly Gold Rate (Right) */}
+      <div className="flex items-center justify-end gap-2">
 
         <div className="wood-plank-dark flex items-center gap-1 rounded-full px-2.5 py-0.5">
           <TrendingUp className="h-3 w-3 text-emerald-300" strokeWidth={2.5} />
