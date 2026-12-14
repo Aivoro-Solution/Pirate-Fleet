@@ -368,21 +368,6 @@ export function CaptainHubModal({
                     </span>
                   </button>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => window.open('https://piratefleet.cortexflow.tech/payouts', '_blank', 'noopener,noreferrer')}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg bg-amber-950/10 px-2.5 py-1.5 border border-amber-800/25 text-left active:scale-[0.98] cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-extrabold text-amber-900/75">Payout Confirmations</p>
-                    <p className="truncate font-mono text-[11px] font-bold text-amber-950">
-                      piratefleet.cortexflow.tech/payouts
-                    </p>
-                  </div>
-                  <span className="flex shrink-0 items-center gap-1 rounded-md bg-gradient-to-b from-cyan-400 to-cyan-600 px-2 py-1 text-[10px] font-bold text-white">
-                    VIEW PAYOUTS
-                  </span>
-                </button>
               </div>
 
               <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-amber-100/80">
@@ -391,7 +376,6 @@ export function CaptainHubModal({
                   { label: 'Privacy', url: 'https://piratefleet.cortexflow.tech/privacy' },
                   { label: 'Refund', url: 'https://piratefleet.cortexflow.tech/refund' },
                   { label: 'Contact', url: 'https://piratefleet.cortexflow.tech/contact' },
-                  { label: 'Payouts', url: 'https://piratefleet.cortexflow.tech/payouts' },
                 ].map((link, i) => (
                   <span key={link.label} className="flex items-center gap-1.5">
                     {i > 0 && <span className="text-amber-100/40">·</span>}
