@@ -112,6 +112,8 @@ export interface GameState {
   dailyBonusAdCount: number;
   dailyFreeCrewAdCount: number;
   dailyHoldFillAdCount: number;
+  holdFillProgress: number;
+  lastHoldFillAdAt: number | null;
   dailyExtraTreasureAdCount: number;
   unlockDiscountMapId: number | null;
   unlockDiscountExpiresAt: number | null;
