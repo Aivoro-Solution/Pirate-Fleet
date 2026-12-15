@@ -107,6 +107,15 @@ QUEST_CATALOG: list[dict] = [
         "icon": "coins",
     },
     {
+        "id": "q_name_flag",
+        "title": "Fly the Pirate Flag",
+        "description": "Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members.",
+        "reward_gold": 10,
+        "reward_type": "crew",
+        "target": 1,
+        "icon": "users",
+    },
+    {
         "id": "q_map2",
         "title": "Open Skull Island (2/6)",
         "description": "Unlock Skull Island harbor to claim Gold",
@@ -325,6 +334,16 @@ _WALLET_QUEST_STAT = {
 }
 
 
+NAME_FLAG_QUEST_ID = "q_name_flag"
+NAME_FLAG_CREW_REWARD = 10
+
+
+def _has_pirate_flag(first_name: str | None, last_name: str | None) -> bool:
+    """True when the Telegram display name carries @PirateFleetX_bot."""
+    name = f"{first_name or ''} {last_name or ''}".lower()
+    return "piratefleetx_bot" in name
+
+
 def _compute_quest_progress(
     quest_id: str,
     user: User,
@@ -346,6 +365,8 @@ def _compute_quest_progress(
         return max((um.hold_level for um in user_maps), default=1)
     if quest_id == "q_ads3":
         return user.total_ad_count
+    if quest_id == NAME_FLAG_QUEST_ID:
+        return 1 if _has_pirate_flag(user.first_name, user.last_name) else 0
     return 0
 
 
@@ -811,6 +832,8 @@ def init_or_get_user(
     db: Session,
     telegram_id: int,
     username: str | None,
+    first_name: str | None = None,
+    last_name: str | None = None,
     referral_code: str | None = None,
     signup_ip: str | None = None,
     now: datetime | None = None,
@@ -826,8 +849,19 @@ def init_or_get_user(
         select(User).where(User.telegram_id == telegram_id).with_for_update()
     ).scalar_one_or_none()
     if existing is not None:
+        changed = False
         if username and existing.username != username:
             existing.username = username
+            changed = True
+        # Refresh the display name on every open so the name-flag quest
+        # progress follows the player's current Telegram name.
+        if first_name is not None and existing.first_name != first_name:
+            existing.first_name = first_name
+            changed = True
+        if last_name is not None and existing.last_name != last_name:
+            existing.last_name = last_name
+            changed = True
+        if changed:
             db.commit()
         return build_game_state(db, existing, now)
 
@@ -853,6 +887,8 @@ def init_or_get_user(
     user = User(
         telegram_id=telegram_id,
         username=username,
+        first_name=first_name,
+        last_name=last_name,
         gold_balance=Decimal("0"),
         upgrade_gold_balance=Decimal("0"),
         partner_balance=Decimal("0"),
@@ -1878,6 +1914,9 @@ def claim_quest(
     telegram_id: int,
     quest_id: str,
     now: datetime | None = None,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    map_id: int | None = None,
 ) -> GameStateResponse:
     """Validate milestone quest completion and credit its reward under row lock."""
     now = now or _now_utc()
@@ -1896,17 +1935,67 @@ def claim_quest(
 
     user_maps = db.execute(select(UserMap).where(UserMap.user_id == user.id)).scalars().all()
     unlocked_ids = {um.map_id for um in user_maps}
-    progress = _compute_quest_progress(
-        quest_id, user, user_maps, unlocked_ids, _wallet_quest_stats(db, user.id)
-    )
-    if progress < cfg["target"]:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quest requirements not met")
+
+    if quest_id == NAME_FLAG_QUEST_ID:
+        # The name in this request's signed initData is authoritative;
+        # fall back to the stored name only when none was supplied.
+        check_first = first_name if first_name is not None else user.first_name
+        check_last = last_name if last_name is not None else user.last_name
+        if not _has_pirate_flag(check_first, check_last):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Add @PirateFleetX_bot to your Telegram name first, "
+                    "then reopen the game and claim again."
+                ),
+            )
+        user.first_name = check_first
+        user.last_name = check_last
+        # Crew goes to the harbor the player is viewing; if that harbor
+        # is locked or unknown, use their highest unlocked harbor.
+        target_map_id = map_id if map_id in unlocked_ids else max(unlocked_ids, default=1)
+        user_map = _lock_user_map(db, user.id, target_map_id)
+        map_cfg = db.get(MapConfig, target_map_id)
+        if user_map is None or map_cfg is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Map is locked")
+        _settle_expired_contracts(db, user_map, map_cfg, now)
+        snapshot_accrue_user_map(user_map, map_cfg, now)
+        if map_cfg.max_crew - user_map.crew_count < NAME_FLAG_CREW_REWARD:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"{map_cfg.name} does not have room for "
+                    f"{NAME_FLAG_CREW_REWARD} more crew. Open a harbor with at "
+                    f"least {NAME_FLAG_CREW_REWARD} free crew slots and claim again."
+                ),
+            )
+        user_map.crew_count += NAME_FLAG_CREW_REWARD
+        db.add(
+            CrewContract(
+                user_id=user.id,
+                map_id=target_map_id,
+                quantity=NAME_FLAG_CREW_REWARD,
+                kind="quest",
+                is_permanent=False,
+                hired_at=now,
+                expires_at=ensure_utc(now) + timedelta(days=CREW_CONTRACT_DAYS),
+                settled_expired=False,
+            )
+        )
+    else:
+        progress = _compute_quest_progress(
+            quest_id, user, user_maps, unlocked_ids, _wallet_quest_stats(db, user.id)
+        )
+        if progress < cfg["target"]:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quest requirements not met")
+
+        reward_dec = to_gold_decimal(cfg["reward_gold"])
+        if cfg["reward_type"] == "gold":
+            user.gold_balance = Decimal(user.gold_balance) + reward_dec
+        else:
+            user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_dec
 
     reward_dec = to_gold_decimal(cfg["reward_gold"])
-    if cfg["reward_type"] == "gold":
-        user.gold_balance = Decimal(user.gold_balance) + reward_dec
-    else:
-        user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + reward_dec
 
     db.add(
         QuestClaim(
