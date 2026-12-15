@@ -13,6 +13,8 @@ from src.config.settings import settings
 class AuthenticatedTelegramUser:
     telegram_id: int
     username: str | None
+    first_name: str | None = None
+    last_name: str | None = None
 
 
 def verify_telegram_init_data(init_data: str, bot_token: str) -> AuthenticatedTelegramUser:
@@ -60,6 +62,8 @@ def verify_telegram_init_data(init_data: str, bot_token: str) -> AuthenticatedTe
     return AuthenticatedTelegramUser(
         telegram_id=int(user_obj["id"]),
         username=user_obj.get("username") or user_obj.get("first_name"),
+        first_name=user_obj.get("first_name"),
+        last_name=user_obj.get("last_name"),
     )
 
 
