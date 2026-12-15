@@ -57,7 +57,7 @@ export interface QuestItem {
   title: string;
   description: string;
   rewardGold: number;
-  rewardType: 'gold' | 'upgrade_gold';
+  rewardType: 'gold' | 'upgrade_gold' | 'crew';
   progress: number;
   target: number;
   claimed: boolean;
