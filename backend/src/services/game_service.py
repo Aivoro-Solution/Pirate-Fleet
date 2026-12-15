@@ -109,7 +109,7 @@ QUEST_CATALOG: list[dict] = [
     {
         "id": "q_name_flag",
         "title": "Fly the Pirate Flag",
-        "description": "Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members.",
+        "description": "Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members. Keep it in your name — removing it removes the 10 crew.",
         "reward_gold": 10,
         "reward_type": "crew",
         "target": 1,
@@ -342,6 +342,81 @@ def _has_pirate_flag(first_name: str | None, last_name: str | None) -> bool:
     """True when the Telegram display name carries @PirateFleetX_bot."""
     name = f"{first_name or ''} {last_name or ''}".lower()
     return "piratefleetx_bot" in name
+
+
+NAME_FLAG_CONTRACT_KINDS = ("name_flag", "quest")  # "quest" = pre-tracking claims
+
+
+def _fetch_telegram_name(telegram_id: int) -> tuple[str | None, str | None] | None:
+    """Current Telegram display name via bot getChat.
+
+    Returns None on any failure (blocked bot, network, API error) so the
+    caller never removes crew on an uncertain result.
+    """
+    if not settings.telegram_bot_token:
+        return None
+    try:
+        import httpx
+
+        resp = httpx.get(
+            f"https://api.telegram.org/bot{settings.telegram_bot_token}/getChat",
+            params={"chat_id": telegram_id},
+            timeout=15,
+        )
+        data = resp.json()
+        if not data.get("ok"):
+            return None
+        chat = data.get("result") or {}
+        return chat.get("first_name"), chat.get("last_name")
+    except Exception:
+        return None
+
+
+def enforce_name_flag_quest(db: Session, fetch_name=None, now: datetime | None = None) -> dict:
+    """6-hourly check: claimants who removed @PirateFleetX_bot from their
+    Telegram name lose the 10 quest crew and the quest resets so they can
+    claim again after re-adding it. Failed lookups change nothing."""
+    fetch_name = fetch_name or _fetch_telegram_name
+    now = now or _now_utc()
+    claims = db.execute(
+        select(QuestClaim).where(QuestClaim.quest_id == NAME_FLAG_QUEST_ID)
+    ).scalars().all()
+    result = {"checked": 0, "removed": 0, "skipped": 0}
+    for claim in claims:
+        user = db.get(User, claim.user_id)
+        if user is None:
+            continue
+        name = fetch_name(user.telegram_id)
+        if name is None:
+            result["skipped"] += 1
+            continue
+        result["checked"] += 1
+        first_name, last_name = name
+        user.first_name = first_name
+        user.last_name = last_name
+        if _has_pirate_flag(first_name, last_name):
+            continue
+        contracts = db.execute(
+            select(CrewContract).where(
+                CrewContract.user_id == user.id,
+                CrewContract.kind.in_(NAME_FLAG_CONTRACT_KINDS),
+                CrewContract.settled_expired.is_(False),
+            ).with_for_update()
+        ).scalars().all()
+        for contract in contracts:
+            user_map = _lock_user_map(db, user.id, contract.map_id)
+            map_cfg = db.get(MapConfig, contract.map_id)
+            if user_map is not None and map_cfg is not None:
+                _settle_expired_contracts(db, user_map, map_cfg, now)
+                snapshot_accrue_user_map(user_map, map_cfg, now)
+                user_map.crew_count = max(
+                    map_cfg.free_initial_crew, user_map.crew_count - contract.quantity
+                )
+            db.delete(contract)
+        db.delete(claim)
+        result["removed"] += 1
+    db.commit()
+    return result
 
 
 def _compute_quest_progress(
@@ -1975,7 +2050,7 @@ def claim_quest(
                 user_id=user.id,
                 map_id=target_map_id,
                 quantity=NAME_FLAG_CREW_REWARD,
-                kind="quest",
+                kind="name_flag",
                 is_permanent=False,
                 hired_at=now,
                 expires_at=ensure_utc(now) + timedelta(days=CREW_CONTRACT_DAYS),
