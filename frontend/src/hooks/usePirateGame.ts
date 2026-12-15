@@ -1308,39 +1308,64 @@ export function usePirateGame(initialStartParam?: string) {
     return true;
   }, []);
 
-  const claimQuest = useCallback((questId: string) => {
-    const current = stateRef.current;
-    const target = current.quests.find((q) => q.id === questId);
-    if (!target || target.claimed || target.progress < target.target) return 0;
+  const claimQuest = useCallback(
+    async (questId: string): Promise<{ ok: boolean; error?: string }> => {
+      const current = stateRef.current;
+      const target = current.quests.find((q) => q.id === questId);
+      if (!target || target.claimed) return { ok: false };
+      const isCrewQuest = target.rewardType === 'crew';
+      // The name-flag quest can be attempted before progress shows
+      // complete, so the backend can explain what to fix.
+      if (!isCrewQuest && target.progress < target.target) return { ok: false };
 
-    setState((prev) => {
-      const t = prev.quests.find((q) => q.id === questId);
-      if (!t || t.claimed || t.progress < t.target) return prev;
-      return {
-        ...prev,
-        goldBalance:
-          t.rewardType === 'gold'
-            ? Number((prev.goldBalance + t.rewardGold).toFixed(4))
-            : prev.goldBalance,
-        upgradeGoldBalance:
-          t.rewardType === 'upgrade_gold'
-            ? Number((prev.upgradeGoldBalance + t.rewardGold).toFixed(4))
-            : prev.upgradeGoldBalance,
-        quests: prev.quests.map((q) => (q.id === questId ? { ...q, claimed: true } : q)),
-      };
-    });
-    triggerHaptic('success');
-    if (backendConnectedRef.current) {
-      void claimQuestApi(questId)
-        .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
-        .catch(() => {
-          void authInitApi(stateRef.current.referredBy)
-            .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
-            .catch(() => {});
-        });
-    }
-    return target.rewardGold;
-  }, []);
+      if (isCrewQuest) {
+        if (!backendConnectedRef.current) {
+          return { ok: false, error: 'Connect to the game server and try again.' };
+        }
+        try {
+          const mapId = HARBORS[current.activeHarborIndex]?.id;
+          const apiState = await claimQuestApi(questId, mapId);
+          setState((prev) => mapApiStateToGameState(apiState, prev));
+          triggerHaptic('success');
+          return { ok: true };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : 'Quest claim failed. Try again.',
+          };
+        }
+      }
+
+      setState((prev) => {
+        const t = prev.quests.find((q) => q.id === questId);
+        if (!t || t.claimed || t.progress < t.target) return prev;
+        return {
+          ...prev,
+          goldBalance:
+            t.rewardType === 'gold'
+              ? Number((prev.goldBalance + t.rewardGold).toFixed(4))
+              : prev.goldBalance,
+          upgradeGoldBalance:
+            t.rewardType === 'upgrade_gold'
+              ? Number((prev.upgradeGoldBalance + t.rewardGold).toFixed(4))
+              : prev.upgradeGoldBalance,
+          quests: prev.quests.map((q) => (q.id === questId ? { ...q, claimed: true } : q)),
+        };
+      });
+      triggerHaptic('success');
+      if (backendConnectedRef.current) {
+        void claimQuestApi(questId)
+          .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
+          .catch(() => {
+            void authInitApi(stateRef.current.referredBy)
+              .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
+              .catch(() => {});
+          });
+      }
+      return { ok: true };
+    },
+    []
+  );
 
   const claimPartnerBonus = useCallback(() => {
     const current = stateRef.current;
