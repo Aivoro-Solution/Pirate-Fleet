@@ -66,7 +66,7 @@ export interface ApiQuestState {
   title: string;
   description: string;
   reward_gold: number;
-  reward_type: 'gold' | 'upgrade_gold';
+  reward_type: 'gold' | 'upgrade_gold' | 'crew';
   progress: number;
   target: number;
   claimed: boolean;
@@ -344,9 +344,10 @@ export const withdrawUsdtApi = (network: WalletNetwork, address: string, amountG
     body: JSON.stringify({ network, address, amount_gold: amountGold }),
   });
 
-export const claimQuestApi = (questId: string) =>
+export const claimQuestApi = (questId: string, mapId?: number) =>
   apiRequest<ApiGameState>(`/api/quests/${questId}/claim`, {
     method: 'POST',
+    body: JSON.stringify({ map_id: mapId ?? null }),
   });
 
 export const claimDailyStreakApi = () =>
