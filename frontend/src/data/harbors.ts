@@ -200,6 +200,17 @@ export const INITIAL_QUESTS: QuestItem[] = [
     icon: 'coins',
   },
   {
+    id: 'q_name_flag',
+    title: 'Fly the Pirate Flag',
+    description: 'Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members.',
+    rewardGold: 10,
+    rewardType: 'crew',
+    progress: 0,
+    target: 1,
+    claimed: false,
+    icon: 'users',
+  },
+  {
     id: 'q_map2',
     title: 'Open Skull Island (2/6)',
     description: 'Unlock Skull Island harbor to claim Gold',
