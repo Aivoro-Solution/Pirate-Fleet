@@ -1,3 +1,4 @@
+import asyncio
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -57,6 +58,30 @@ def _ensure_new_user_columns() -> None:
                 )
 
 
+NAME_FLAG_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
+
+
+def _run_name_flag_check() -> None:
+    from src.services.game_service import enforce_name_flag_quest
+
+    db = SessionLocal()
+    try:
+        enforce_name_flag_quest(db)
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+async def _name_flag_check_loop() -> None:
+    """Every 6 hours, verify Fly the Pirate Flag claimants still carry
+    @PirateFleetX_bot in their Telegram name."""
+    await asyncio.sleep(60)
+    while True:
+        await asyncio.to_thread(_run_name_flag_check)
+        await asyncio.sleep(NAME_FLAG_CHECK_INTERVAL_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -66,7 +91,11 @@ async def lifespan(_: FastAPI):
         seed_maps(db)
     finally:
         db.close()
-    yield
+    task = asyncio.create_task(_name_flag_check_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 app = FastAPI(
