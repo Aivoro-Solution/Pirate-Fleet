@@ -26,7 +26,7 @@ from src.models.entities import DepositAddress, User
 from src.models.schemas import DepositAddressResponse
 
 OXAPAY_API_BASE = "https://api.oxapay.com/v1"
-WEBHOOK_URL = "https://pirate-api.cortexflow.tech/api/oxapay/webhook"
+WEBHOOK_URL = "https://api.piratefleet.space/api/oxapay/webhook"
 SETUP_MESSAGE = "Deposits are being set up, please try again later."
 
 # (currency, network label shown in game) -> OxaPay network name
