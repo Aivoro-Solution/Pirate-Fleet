@@ -28,7 +28,7 @@ from src.config.settings import settings
 from src.models.entities import Withdrawal
 
 OXAPAY_API_BASE = "https://api.oxapay.com/v1"
-PAYOUT_CALLBACK_URL = "https://pirate-api.cortexflow.tech/api/oxapay/payout-webhook"
+PAYOUT_CALLBACK_URL = "https://api.piratefleet.space/api/oxapay/payout-webhook"
 PAYMENTS_CHANNEL_ID = -1006014091464  # @PirateFleetPayments
 
 # Game withdrawal network label -> OxaPay network name.
@@ -104,7 +104,7 @@ def get_payout_status(track_id: str) -> dict:
     return response.json().get("data") or {}
 
 
-GAME_URL = "https://piratefleet.cortexflow.tech/"
+GAME_URL = "https://piratefleet.space/"
 EXPLORER_TX_URLS = {
     "BEP20": "https://bscscan.com/tx/",
     "TON": "https://tonviewer.com/transaction/",
