@@ -72,7 +72,7 @@ def auth_init(
 
 
 
-GAME_WEB_APP_URL = "https://piratefleet.cortexflow.tech/"
+GAME_WEB_APP_URL = "https://piratefleet.space/"
 
 
 @router.post("/telegram/webhook")
