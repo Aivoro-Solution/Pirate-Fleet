@@ -31,6 +31,8 @@ def _ensure_new_user_columns() -> None:
         ("daily_extra_treasure_ad_count", "INTEGER NOT NULL DEFAULT 0"),
         ("unlock_discount_map_id", "INTEGER"),
         ("unlock_discount_expires_at", "TIMESTAMP WITH TIME ZONE"),
+        ("first_name", "VARCHAR(128)"),
+        ("last_name", "VARCHAR(128)"),
     ]
     with engine.begin() as conn:
         for col_name, col_def in migrations:
