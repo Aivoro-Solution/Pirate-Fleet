@@ -202,7 +202,7 @@ export const INITIAL_QUESTS: QuestItem[] = [
   {
     id: 'q_name_flag',
     title: 'Fly the Pirate Flag',
-    description: 'Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members.',
+    description: 'Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members. Keep it in your name — removing it removes the 10 crew.',
     rewardGold: 10,
     rewardType: 'crew',
     progress: 0,
