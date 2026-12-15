@@ -16,6 +16,7 @@ from src.models.schemas import (
     AdSessionResponse,
     AuthInitRequest,
     ClaimMapRequest,
+    ClaimQuestRequest,
     ClaimResponse,
     DepositAddressRequest,
     DepositAddressResponse,
@@ -66,6 +67,8 @@ def auth_init(
         db=db,
         telegram_id=tg_user.telegram_id,
         username=tg_user.username,
+        first_name=tg_user.first_name,
+        last_name=tg_user.last_name,
         referral_code=payload.referral_code if payload else None,
         signup_ip=_extract_client_ip(request),
     )
@@ -123,6 +126,8 @@ def get_state(
         db=db,
         telegram_id=tg_user.telegram_id,
         username=tg_user.username,
+        first_name=tg_user.first_name,
+        last_name=tg_user.last_name,
         signup_ip=_extract_client_ip(request),
     )
 
@@ -361,10 +366,18 @@ def wallet_withdraw(
 @router.post("/quests/{quest_id}/claim", response_model=GameStateResponse)
 def claim_quest_endpoint(
     quest_id: str,
+    payload: ClaimQuestRequest | None = None,
     tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
     db: Session = Depends(get_db),
 ) -> GameStateResponse:
-    return game_service.claim_quest(db=db, telegram_id=tg_user.telegram_id, quest_id=quest_id)
+    return game_service.claim_quest(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        quest_id=quest_id,
+        first_name=tg_user.first_name,
+        last_name=tg_user.last_name,
+        map_id=payload.map_id if payload else None,
+    )
 
 
 @router.post("/streak/claim", response_model=GameStateResponse)
