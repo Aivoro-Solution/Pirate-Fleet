@@ -38,7 +38,7 @@ interface QuestsTabProps {
   adCooldownSeconds: number;
   isBoostActiveOnActiveMap: boolean;
   boostRemainingSeconds: number;
-  onClaimQuest: (questId: string) => void;
+  onClaimQuest: (questId: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
   onClaimDailyStreak: () => Promise<boolean> | boolean;
   onWatchAd: (
     placement: AdPlacement,
@@ -86,6 +86,22 @@ export function QuestsTab({
   onWatchAd,
 }: QuestsTabProps) {
   const [adFeedback, setAdFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [questFeedback, setQuestFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const handleClaimQuest = async (quest: QuestItem) => {
+    const res = await onClaimQuest(quest.id);
+    if (res.ok) {
+      if (quest.rewardType === 'crew') {
+        setQuestFeedback({
+          text: `+${quest.rewardGold} crew joined ${activeHarbor.name} for 90 days!`,
+        });
+        window.setTimeout(() => setQuestFeedback(null), 4000);
+      }
+    } else if (res.error) {
+      setQuestFeedback({ text: res.error, isError: true });
+      window.setTimeout(() => setQuestFeedback(null), 6000);
+    }
+  };
   const boostEligible = BOOST_ELIGIBLE_MAP_IDS.includes(activeHarbor.id) && isCurrentHarborUnlocked;
   const maxAdsReached = dailyAdCount >= MAX_TOTAL_ADS_PER_DAY;
   const onCooldown = adCooldownSeconds > 0;
@@ -307,6 +323,18 @@ export function QuestsTab({
         )}
       </div>
 
+      {questFeedback && (
+        <p
+          className={`rounded-lg px-2 py-1.5 text-center text-[10px] font-extrabold ${
+            questFeedback.isError
+              ? 'bg-rose-950/70 text-rose-200'
+              : 'bg-emerald-950/70 text-emerald-200'
+          }`}
+        >
+          {questFeedback.text}
+        </p>
+      )}
+
       {/* Milestone Quests */}
       {milestoneQuests.map(renderQuest)}
 
@@ -326,6 +354,7 @@ export function QuestsTab({
         const ratio = Math.min(1, quest.progress / quest.target);
         const isComplete = quest.progress >= quest.target;
         const isMainGold = quest.rewardType === 'gold';
+        const isCrewQuest = quest.rewardType === 'crew';
 
         return (
           <div
@@ -339,7 +368,7 @@ export function QuestsTab({
 
               <div className="min-w-0 flex-1">
                 <p className="truncate font-display text-xs text-amber-950">{quest.title}</p>
-                <p className="truncate text-[10px] font-bold text-amber-900/80">
+                <p className="text-[10px] font-bold leading-snug text-amber-900/80">
                   {quest.description}
                 </p>
 
@@ -365,15 +394,15 @@ export function QuestsTab({
             ) : (
               <button
                 type="button"
-                disabled={!isComplete}
-                onClick={() => onClaimQuest(quest.id)}
+                disabled={!isComplete && !isCrewQuest}
+                onClick={() => handleClaimQuest(quest)}
                 className={`shrink-0 rounded-lg px-2.5 py-1.5 font-display text-[10px] shadow border active:scale-95 transition-transform disabled:opacity-45 cursor-pointer ${
                   isMainGold
                     ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-amber-950 border-amber-700/40'
                     : 'bg-gradient-to-b from-cyan-300 to-sky-500 text-slate-950 border-sky-700/40'
                 }`}
               >
-                +{quest.rewardGold.toLocaleString()} {isMainGold ? 'GOLD' : 'UPG'}
+                +{quest.rewardGold.toLocaleString()} {isCrewQuest ? 'CREW' : isMainGold ? 'GOLD' : 'UPG'}
               </button>
             )}
           </div>
