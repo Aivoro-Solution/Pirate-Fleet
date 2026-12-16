@@ -82,6 +82,7 @@ export function App() {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
+    applyApiGameState,
   } = usePirateGame(tgUser.startParam);
 
   useEffect(() => {
@@ -332,6 +333,7 @@ export function App() {
                     transactions={state.transactions}
                     treasuryLedger={state.treasuryLedger}
                     onSubmitTx={submitWalletTx}
+                    onGameStateUpdate={applyApiGameState}
                   />
                 )}
 
