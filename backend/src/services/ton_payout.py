@@ -23,6 +23,7 @@ Safety rules:
 """
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import inspect
@@ -75,16 +76,25 @@ def _payout_raw() -> str:
 
 
 def _toncenter_get(path: str, params: dict) -> dict:
-    try:
-        response = httpx.get(
-            f"{settings.toncenter_api_base.rstrip('/')}{path}",
-            params=params,
-            timeout=15.0,
-        )
-        response.raise_for_status()
-        data = response.json()
-    except Exception:
-        raise PayoutError("Could not reach the TON network.")
+    # Toncenter rate-limits unauthenticated calls (HTTP 429); back off
+    # and retry a couple of times before giving up.
+    for attempt in range(3):
+        try:
+            response = httpx.get(
+                f"{settings.toncenter_api_base.rstrip('/')}{path}",
+                params=params,
+                timeout=15.0,
+            )
+            if response.status_code == 429 and attempt < 2:
+                time.sleep(3 * (attempt + 1))
+                continue
+            response.raise_for_status()
+            data = response.json()
+            break
+        except PayoutError:
+            raise
+        except Exception:
+            raise PayoutError("Could not reach the TON network.")
     return data if isinstance(data, dict) else {}
 
 
@@ -234,16 +244,11 @@ async def _wallet_from_key(wallet_cls, balancer, secret_key: bytes):
     return await wallet_cls.from_private_key(balancer, secret_key)
 
 
-def offline_wallet_address(wallet_cls, public_key: bytes) -> str:
-    """Wallet address for a public key, computed locally from the
-    contract code+data hash — no network needed, so seed verification
-    never depends on lite-server availability."""
-    hook = getattr(wallet_cls, "offline_address", None)
-    if hook is not None:
-        return hook(public_key)
+def _wallet_code_data_id(wallet_cls, public_key: bytes):
+    """(contract code cell, data cell, wallet_id) for a wallet class,
+    built locally — the same pieces the address hash and the signed
+    transfer message are made from."""
     import importlib
-
-    from pytoniq_core import Address, StateInit
 
     module = importlib.import_module(wallet_cls.__module__)
     code_attrs = {
@@ -252,13 +257,33 @@ def offline_wallet_address(wallet_cls, public_key: bytes) -> str:
         "WalletV5R1": "WALLET_V5_R1_CODE",
     }
     code = getattr(module, code_attrs[wallet_cls.__name__])
-    params = inspect.signature(wallet_cls.create_data_cell).parameters
-    if "network_global_id" in params:
+    if wallet_cls.__name__ == "WalletV5R1":
+        from pytoniq.contract.wallets.wallet_v5 import WalletV5WalletID
+
+        wallet_id = WalletV5WalletID(
+            workchain=0, subwallet_number=0, network_global_id=-239
+        ).pack()
         data = wallet_cls.create_data_cell(
-            public_key=public_key, network_global_id=-239
+            public_key=public_key, wallet_id=wallet_id
         )
     else:
-        data = wallet_cls.create_data_cell(public_key=public_key)
+        wallet_id = 698983191  # pytoniq default for V3/V4 (workchain 0)
+        data = wallet_cls.create_data_cell(
+            public_key=public_key, wallet_id=wallet_id
+        )
+    return code, data, wallet_id
+
+
+def offline_wallet_address(wallet_cls, public_key: bytes) -> str:
+    """Wallet address for a public key, computed locally from the
+    contract code+data hash — no network needed, so seed verification
+    never depends on lite-server availability."""
+    hook = getattr(wallet_cls, "offline_address", None)
+    if hook is not None:
+        return hook(public_key)
+    from pytoniq_core import Address, StateInit
+
+    code, data, _wallet_id = _wallet_code_data_id(wallet_cls, public_key)
     state_init = StateInit(code=code, data=data)
     return Address((0, state_init.serialize().hash)).to_str()
 
@@ -316,51 +341,154 @@ async def _select_wallet(balancer, words: list[str], wallet_classes):
     return wallet
 
 
-async def _send_async(destination: str, amount_nano: int, query_id: int) -> None:
-    LiteBalancer, wallet_classes = _load_pytoniq()
+def _toncenter_post(path: str, payload: dict) -> dict:
+    """POST to Toncenter, surfacing the real rejection reason.
 
-    words = settings.ton_payout_mnemonic.split()
-    balancer = LiteBalancer.from_mainnet_config()
-    await balancer.start_up()
+    A 4xx means Toncenter refused the message before broadcast
+    (nothing was sent -> not ambiguous). Timeouts, network errors and
+    5xx are ambiguous: the message may already be on its way."""
     try:
-        wallet = await _select_wallet(balancer, words, wallet_classes)
-        jetton_wallet = fetch_payout_jetton_wallet()
-        body = _jetton_transfer_body(destination, amount_nano, query_id)
-        try:
-            # A fresh payout wallet may still be undeployed on chain:
-            # get_seqno fails there and the external message must carry
-            # the state_init or the network drops it. seqno is 0.
-            try:
-                seqno = await wallet.get_seqno()
-            except Exception:
-                if not getattr(wallet, "is_uninitialized", False):
-                    raise
-                seqno = 0
-            wallet_message = wallet.create_wallet_internal_message(
-                destination=jetton_wallet, value=ATTACH_NANO, body=body
+        response = httpx.post(
+            f"{settings.toncenter_api_base.rstrip('/')}{path}",
+            json=payload,
+            timeout=20.0,
+        )
+        if response.status_code == 429:
+            # Rate-limited before processing — safe to retry once.
+            time.sleep(4)
+            response = httpx.post(
+                f"{settings.toncenter_api_base.rstrip('/')}{path}",
+                json=payload,
+                timeout=20.0,
             )
-            transfer_msg = wallet.raw_create_transfer_msg(
-                private_key=wallet.private_key,
-                seqno=seqno,
-                wallet_id=wallet.wallet_id,
-                messages=[wallet_message],
-            )
-            await wallet.send_external(
-                state_init=(
-                    wallet.state_init
-                    if getattr(wallet, "is_uninitialized", False)
-                    else None
-                ),
-                body=transfer_msg,
-            )
-        except PayoutError:
-            raise
-        except Exception as exc:
-            raise PayoutError(
-                f"TON transfer send failed: {type(exc).__name__}", ambiguous=True
-            )
-    finally:
-        await balancer.close_all()
+    except Exception as exc:
+        raise PayoutError(
+            f"Could not reach Toncenter to send the payout "
+            f"({type(exc).__name__}: {exc}).",
+            ambiguous=True,
+        )
+    try:
+        data = response.json()
+    except Exception:
+        data = {}
+    if response.status_code >= 400:
+        detail = ""
+        if isinstance(data, dict):
+            detail = str(data.get("error") or data.get("message") or "")
+        raise PayoutError(
+            f"Toncenter rejected the payout message "
+            f"(HTTP {response.status_code})"
+            + (f": {detail[:300]}" if detail else "."),
+            ambiguous=response.status_code >= 500,
+        )
+    return data if isinstance(data, dict) else {}
+
+
+def _fetch_seqno() -> tuple[int, bool]:
+    """(seqno, uninitialized) of the payout wallet via Toncenter.
+
+    The pytoniq lite-server path proved unreliable in production
+    ("unknown init block" / "have no alive peers" — its bundled
+    mainnet config no longer matches the live network), so the whole
+    send path goes through Toncenter HTTP instead."""
+    account = _toncenter_get("/account", {"address": settings.ton_payout_address})
+    status = str(account.get("status") or "")
+    if status in ("uninit", "nonexist"):
+        return 0, True
+    if status != "active":
+        raise PayoutError(
+            f"Payout wallet account status is '{status or 'unknown'}'; "
+            "cannot read its seqno."
+        )
+    data = _toncenter_post(
+        "/runGetMethod",
+        {
+            "address": settings.ton_payout_address,
+            "method": "seqno",
+            "stack": [],
+        },
+    )
+    stack = data.get("stack") or []
+    try:
+        if int(data.get("exit_code") or 0) != 0 or not stack:
+            raise ValueError("bad seqno response")
+        return int(str(stack[0].get("value")), 16), False
+    except (TypeError, ValueError):
+        raise PayoutError("Could not read the payout wallet seqno from Toncenter.")
+
+
+def _raw_transfer_msg(wallet_cls, secret_key: bytes, seqno: int, wallet_id: int, messages):
+    """Signed transfer body cell. V3/V4 expose it as a static method;
+    V5's is an instance method that only uses class-level helpers."""
+    params = inspect.signature(wallet_cls.raw_create_transfer_msg).parameters
+    if "self" in params:
+        return wallet_cls.raw_create_transfer_msg(
+            wallet_cls,
+            private_key=secret_key,
+            seqno=seqno,
+            wallet_id=wallet_id,
+            messages=messages,
+        )
+    return wallet_cls.raw_create_transfer_msg(
+        private_key=secret_key,
+        seqno=seqno,
+        wallet_id=wallet_id,
+        messages=messages,
+    )
+
+
+def _build_payout_boc(
+    destination: str, amount_nano: int, query_id: int, seqno: int, uninitialized: bool
+) -> str:
+    """Signed external message (base64 BoC) paying USDT from the
+    payout wallet. The seed's derivation is matched offline first —
+    the address-match gate runs before anything is signed."""
+    from pytoniq_core import Address, StateInit
+    from pytoniq_core.crypto.keys import private_key_to_public_key
+
+    _LiteBalancer, wallet_classes = _load_pytoniq()
+    words = settings.ton_payout_mnemonic.split()
+    _derivation, wallet_cls, secret_key = match_payout_derivation(
+        words, wallet_classes
+    )
+    public_key = private_key_to_public_key(secret_key)
+    code, data, wallet_id = _wallet_code_data_id(wallet_cls, public_key)
+    if normalize_ton_address(offline_wallet_address(wallet_cls, public_key)) != _payout_raw():
+        raise PayoutError(
+            "Seed phrase does not match the payout wallet address. "
+            "Auto-payout stopped; check the seed on the VM."
+        )
+    jetton_wallet = fetch_payout_jetton_wallet()
+    body = _jetton_transfer_body(destination, amount_nano, query_id)
+    wallet_message = wallet_cls.create_wallet_internal_message(
+        destination=Address(jetton_wallet), value=ATTACH_NANO, body=body
+    )
+    transfer_msg = _raw_transfer_msg(
+        wallet_cls, secret_key, seqno, wallet_id, [wallet_message]
+    )
+    state_init = StateInit(code=code, data=data) if uninitialized else None
+    external = wallet_cls.create_external_msg(
+        dest=Address(settings.ton_payout_address),
+        state_init=state_init,
+        body=transfer_msg,
+    )
+    return base64.b64encode(external.serialize().to_boc()).decode()
+
+
+def _send_via_toncenter(destination: str, amount_nano: int, query_id: int) -> None:
+    seqno, uninitialized = _fetch_seqno()
+    try:
+        boc = _build_payout_boc(
+            destination, amount_nano, query_id, seqno, uninitialized
+        )
+    except PayoutError:
+        raise
+    except Exception as exc:
+        raise PayoutError(
+            f"Could not build the payout message "
+            f"({type(exc).__name__}: {str(exc)[:200]})."
+        )
+    _toncenter_post("/message", {"boc": boc})
 
 
 def _match_transfer(
@@ -440,7 +568,7 @@ def send_usdt(destination: str, amount_usdt: Decimal, query_id: int) -> str:
     if amount_nano <= 0:
         raise PayoutError("Payout amount is too small.")
     start_utime = int(time.time()) - 10
-    asyncio.run(_send_async(destination, amount_nano, query_id))
+    _send_via_toncenter(destination, amount_nano, query_id)
     tx_hash = _poll_tx_hash(destination_raw, amount_nano, start_utime, query_id)
     if tx_hash is None:
         raise PayoutError(
@@ -537,7 +665,7 @@ def try_auto_payout(db: Session, withdrawal_id: int, now: datetime | None = None
     except Exception as exc:  # never let the worker die silently
         _notify(
             f"⚠️ Auto-payout error for withdrawal #{withdrawal.id} "
-            f"(${amount} USDT): {type(exc).__name__}. "
+            f"(${amount} USDT): {type(exc).__name__}: {str(exc)[:300]}. "
             "Check the payout wallet manually before paying again."
         )
         return "manual"
