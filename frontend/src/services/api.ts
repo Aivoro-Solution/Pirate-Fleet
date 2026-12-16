@@ -305,6 +305,7 @@ export interface ApiDepositHistoryEntry {
   amount_usd: number;
   gold_credited: number;
   status: string;
+  status_detail: string | null;
   tx_hash: string | null;
   created_at: string;
 }
@@ -317,9 +318,11 @@ export interface ApiWithdrawalHistoryEntry {
   net_received_usd: number;
   gold_deducted: number;
   status: string;
+  reject_reason: string | null;
   tx_hash: string | null;
   created_at: string;
   completed_at: string | null;
+  rejected_at: string | null;
 }
 
 export interface ApiWalletHistory {
