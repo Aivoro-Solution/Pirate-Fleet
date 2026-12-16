@@ -107,6 +107,7 @@ export interface ApiGameState {
   deposit_gold_per_usdt: number;
   withdraw_gold_per_usdt: number;
   min_deposit_usdt: number;
+  is_owner?: boolean;
   min_withdraw_gold: number;
   total_deposited_usdt: number;
   min_deposit_for_withdraw_usdt: number;
