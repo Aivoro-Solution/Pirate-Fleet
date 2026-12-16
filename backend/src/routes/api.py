@@ -26,11 +26,14 @@ from src.models.schemas import (
     LeaderboardResponse,
     SupportTicketRequest,
     SupportTicketResponse,
+    TonDepositIntentRequest,
+    TonDepositIntentResponse,
+    TonDepositVerifyRequest,
     UnlockMapRequest,
     WalletHistoryResponse,
     WithdrawRequest,
 )
-from src.services import game_service, oxapay, oxapay_payout
+from src.services import game_service, oxapay, oxapay_payout, tonconnect
 
 router = APIRouter(prefix="/api", tags=["pirate-fleet"])
 
@@ -301,6 +304,33 @@ def wallet_deposit_address(
     )
 
 
+@router.post("/wallet/tonconnect/deposit-intent", response_model=TonDepositIntentResponse)
+def wallet_tonconnect_deposit_intent(
+    payload: TonDepositIntentRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> TonDepositIntentResponse:
+    return tonconnect.create_deposit_intent(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        sender_address=payload.sender_address,
+        amount_usdt=payload.amount_usdt,
+    )
+
+
+@router.post("/wallet/tonconnect/verify", response_model=GameStateResponse)
+def wallet_tonconnect_verify(
+    payload: TonDepositVerifyRequest,
+    tg_user: AuthenticatedTelegramUser = Depends(get_current_telegram_user),
+    db: Session = Depends(get_db),
+) -> GameStateResponse:
+    return tonconnect.verify_deposit_intent(
+        db=db,
+        telegram_id=tg_user.telegram_id,
+        intent_id=payload.intent_id,
+    )
+
+
 @router.post("/oxapay/webhook")
 async def oxapay_webhook(request: Request, db: Session = Depends(get_db)) -> PlainTextResponse:
     raw_body = await request.body()
@@ -360,6 +390,7 @@ def wallet_withdraw(
         network=payload.network,
         address=payload.address,
         amount_gold=payload.amount_gold,
+        via_ton_connect=payload.via_ton_connect,
     )
 
 
