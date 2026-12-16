@@ -54,6 +54,12 @@ def cmd_complete(db, withdrawal_id: int, tx_hash: str) -> int:
     if wd.status == "COMPLETED":
         print(f"Withdrawal #{wd.id} is already COMPLETED (tx: {wd.tx_hash}). Nothing changed.")
         return 1
+    if wd.status == "REJECTED":
+        print(
+            f"Withdrawal #{wd.id} is REJECTED and the Gold was returned "
+            "to the player. It cannot be completed."
+        )
+        return 1
 
     # Completes the withdrawal and posts the payout proof to the channel.
     done = complete_withdrawal(db, withdrawal_id, tx_hash, post_confirmation=False)
