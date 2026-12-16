@@ -187,7 +187,12 @@ def create_deposit_intent(
             detail="Invalid TON wallet address. Please reconnect your wallet.",
         )
     amount_dec = Decimal(str(amount_usdt)).quantize(Decimal("0.000001"))
-    if amount_dec < Decimal("1"):
+    if amount_dec <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Enter a valid USDT amount",
+        )
+    if telegram_id != game_service.OWNER_TELEGRAM_ID and amount_dec < Decimal("1"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Minimum deposit is $1.00 USDT",
