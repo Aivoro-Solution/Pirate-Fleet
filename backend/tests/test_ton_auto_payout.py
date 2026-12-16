@@ -120,10 +120,10 @@ def test_ambiguous_failure_keeps_claim(db_session, monkeypatch):
 
 
 def test_daily_cap_keeps_manual(db_session, monkeypatch):
-    done = _make_withdrawal(db_session, amount_usdt="49", status="COMPLETED")
+    done = _make_withdrawal(db_session, amount_usdt="4", status="COMPLETED")
     done.completed_at = NOW
     db_session.commit()
-    w = _make_withdrawal(db_session, amount_usdt="2")  # 49 + 2 > 50 cap
+    w = _make_withdrawal(db_session, amount_usdt="2")  # 4 + 2 > 5 cap
     monkeypatch.setattr(
         ton_payout, "send_usdt", lambda *a, **k: pytest.fail("must not send")
     )
