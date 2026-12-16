@@ -141,6 +141,7 @@ function createDefaultState(nowMs: number = Date.now(), referredBy: string | nul
     lastWithdrawAt: null,
     partnerBalance: 5.5,
     totalDepositedUsdt: 0,
+    isOwner: false,
     referredBy,
     quests: INITIAL_QUESTS,
     transactions: INITIAL_TRANSACTIONS,
@@ -368,6 +369,7 @@ function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
     lastWithdrawAt: api.last_withdraw_at ? Date.parse(api.last_withdraw_at) : null,
     partnerBalance: api.partner_balance,
     totalDepositedUsdt: api.total_deposited_usdt ?? prev.totalDepositedUsdt,
+    isOwner: api.is_owner ?? prev.isOwner,
     quests: api.quests.map((q) => ({
       id: q.id,
       title: q.title,
