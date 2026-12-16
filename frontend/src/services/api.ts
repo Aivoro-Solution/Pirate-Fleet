@@ -338,10 +338,41 @@ export const getDepositAddressApi = (currency: string, network: string) =>
     body: JSON.stringify({ currency, network }),
   });
 
-export const withdrawUsdtApi = (network: WalletNetwork, address: string, amountGold: number) =>
+export const withdrawUsdtApi = (
+  network: WalletNetwork,
+  address: string,
+  amountGold: number,
+  viaTonConnect = false
+) =>
   apiRequest<ApiGameState>('/api/wallet/withdraw', {
     method: 'POST',
-    body: JSON.stringify({ network, address, amount_gold: amountGold }),
+    body: JSON.stringify({
+      network,
+      address,
+      amount_gold: amountGold,
+      via_ton_connect: viaTonConnect,
+    }),
+  });
+
+export interface ApiTonDepositIntent {
+  intent_id: number;
+  owner_address: string;
+  jetton_master: string;
+  sender_jetton_wallet: string;
+  amount_usdt: number;
+  expires_at: string;
+}
+
+export const createTonDepositIntentApi = (senderAddress: string, amountUsdt: number) =>
+  apiRequest<ApiTonDepositIntent>('/api/wallet/tonconnect/deposit-intent', {
+    method: 'POST',
+    body: JSON.stringify({ sender_address: senderAddress, amount_usdt: amountUsdt }),
+  });
+
+export const verifyTonDepositApi = (intentId: number) =>
+  apiRequest<ApiGameState>('/api/wallet/tonconnect/verify', {
+    method: 'POST',
+    body: JSON.stringify({ intent_id: intentId }),
   });
 
 export const claimQuestApi = (questId: string, mapId?: number) =>
