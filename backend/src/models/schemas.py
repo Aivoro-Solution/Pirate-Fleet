@@ -36,7 +36,8 @@ class DepositAddressResponse(BaseModel):
 class WithdrawRequest(BaseModel):
     network: Literal["USDT-BEP20", "USDT-TON", "USDT-Polygon"]
     address: str = Field(..., min_length=6, max_length=128)
-    amount_gold: float = Field(..., ge=50_000, le=100_000_000, allow_inf_nan=False)
+    # Minimum is enforced in the service (the owner account is exempt).
+    amount_gold: float = Field(..., gt=0, le=100_000_000, allow_inf_nan=False)
     # TON Connect payout to the connected wallet: no network fee is taken
     # from the player on this path (USDT-TON only).
     via_ton_connect: bool = False
@@ -44,7 +45,8 @@ class WithdrawRequest(BaseModel):
 
 class TonDepositIntentRequest(BaseModel):
     sender_address: str = Field(..., min_length=6, max_length=128)
-    amount_usdt: float = Field(..., ge=1.0, le=10_000.0, allow_inf_nan=False)
+    # Minimum is enforced in the service (the owner account is exempt).
+    amount_usdt: float = Field(..., gt=0, le=10_000.0, allow_inf_nan=False)
 
 
 class TonDepositIntentResponse(BaseModel):
@@ -222,6 +224,7 @@ class GameStateResponse(BaseModel):
     deposit_gold_per_usdt: int
     withdraw_gold_per_usdt: int
     min_deposit_usdt: float
+    is_owner: bool = False
     min_withdraw_gold: int
     total_deposited_usdt: float
     min_deposit_for_withdraw_usdt: float
