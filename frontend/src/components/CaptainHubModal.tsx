@@ -41,15 +41,6 @@ interface CaptainHubModalProps {
   onClose: () => void;
 }
 
-const RIVAL_CAPTAINS = [
-  { id: 'npc-1', handle: '@Blackbeard_X', totalGold: 1_240_500, unlocked: 6, claims: 142 },
-  { id: 'npc-2', handle: '@CaptainAnne', totalGold: 412_800, unlocked: 5, claims: 88 },
-  { id: 'npc-3', handle: '@SeaWolf_TON', totalGold: 165_200, unlocked: 4, claims: 61 },
-  { id: 'npc-4', handle: '@Redbeard99', totalGold: 52_400, unlocked: 3, claims: 34 },
-  { id: 'npc-5', handle: '@CorsairMaya', totalGold: 16_900, unlocked: 2, claims: 19 },
-  { id: 'npc-6', handle: '@DeckhandLeo', totalGold: 1_850, unlocked: 1, claims: 7 },
-];
-
 const RANKS = [
   'Deckhand',
   'Quartermaster',
@@ -80,56 +71,50 @@ export function CaptainHubModal({
   const [supportMsg, setSupportMsg] = useState('');
   const [ticketSent, setTicketSent] = useState<string | null>(null);
   const [liveLeaderboard, setLiveLeaderboard] = useState<ApiLeaderboardResponse | null>(null);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardFailed, setLeaderboardFailed] = useState(false);
 
   useEffect(() => {
-    if (section !== 'ranking' || !isBackendConnected) return;
+    if (!isBackendConnected) return;
     let active = true;
+    setLeaderboardLoading(true);
     void getLeaderboardApi(20)
       .then((data) => {
-        if (active) setLiveLeaderboard(data);
+        if (active) {
+          setLiveLeaderboard(data);
+          setLeaderboardFailed(false);
+        }
       })
       .catch(() => {
-        // Keep local fallback if request fails
+        if (active) setLeaderboardFailed(true);
+      })
+      .finally(() => {
+        if (active) setLeaderboardLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [section, isBackendConnected]);
+  }, [isBackendConnected]);
 
   const pirateRank = RANKS[Math.min(RANKS.length - 1, Math.max(0, unlockedCount - 1))];
   const myTotalGold = Number((goldBalance + upgradeGoldBalance).toFixed(2));
 
   const leaderboard = useMemo(() => {
-    if (liveLeaderboard && liveLeaderboard.entries.length > 0) {
-      return liveLeaderboard.entries.map((e) => ({
-        id: `rank-${e.rank}`,
-        handle: e.username.startsWith('@') ? e.username : `@${e.username}`,
-        totalGold: e.total_gold,
-        unlocked: e.unlocked_maps,
-        claims: e.total_claims,
-        isMe: e.is_current_user,
-        rank: e.rank,
-      }));
-    }
+    if (!liveLeaderboard || liveLeaderboard.entries.length === 0) return [];
+    return liveLeaderboard.entries.map((e) => ({
+      id: `rank-${e.rank}`,
+      handle: e.username.startsWith('@') ? e.username : `@${e.username}`,
+      totalGold: e.total_gold,
+      unlocked: e.unlocked_maps,
+      claims: e.total_claims,
+      isMe: e.is_current_user,
+      rank: e.rank,
+    }));
+  }, [liveLeaderboard]);
 
-    const myEntry = {
-      id: 'me',
-      handle: tgUser.username ? `@${tgUser.username}` : tgUser.firstName,
-      totalGold: myTotalGold,
-      unlocked: unlockedCount,
-      claims: totalClaims,
-      isMe: true,
-    };
-    const combined = [
-      ...RIVAL_CAPTAINS.map((r) => ({ ...r, isMe: false })),
-      myEntry,
-    ].sort((a, b) => b.totalGold - a.totalGold || b.claims - a.claims);
-
-    return combined.map((item, idx) => ({ ...item, rank: idx + 1 }));
-  }, [liveLeaderboard, tgUser.username, tgUser.firstName, myTotalGold, unlockedCount, totalClaims]);
-
-  const myRank =
-    liveLeaderboard?.current_user_rank ?? leaderboard.find((x) => x.isMe)?.rank ?? 1;
+  const myRank: number | null =
+    liveLeaderboard?.current_user_rank ?? leaderboard.find((x) => x.isMe)?.rank ?? null;
+  const myRankLabel = myRank !== null ? `#${myRank}` : leaderboardLoading ? '...' : '-';
 
   const handleSendSupport = async () => {
     const trimmed = supportMsg.trim();
@@ -228,7 +213,7 @@ export function CaptainHubModal({
                     {tgUser.firstName} {tgUser.username ? `(@${tgUser.username})` : ''}
                   </p>
                   <p className="text-[11px] font-extrabold text-yellow-300">
-                    {pirateRank} • Global Rank #{myRank}
+                    {pirateRank} • Global Rank {myRankLabel}
                   </p>
                   <p className="text-[10px] font-bold text-amber-200/80">
                     TG ID: {tgUser.id} • {tgUser.isTelegramEnv ? 'Telegram Mini App' : 'Web Preview'}
@@ -288,11 +273,20 @@ export function CaptainHubModal({
                   YOUR LIVE FLEET RANK
                 </span>
                 <span className="font-display text-sm text-yellow-300 text-outline-gold">
-                  #{myRank} • {myTotalGold.toLocaleString()} G
+                  {myRankLabel} • {myTotalGold.toLocaleString()} G
                 </span>
               </div>
 
               <div className="space-y-1.5">
+                {leaderboard.length === 0 && (
+                  <div className="wood-plank rounded-xl px-3 py-3 text-center text-[11px] font-bold text-amber-100/85">
+                    {leaderboardLoading
+                      ? 'Loading live rankings...'
+                      : leaderboardFailed || !isBackendConnected
+                        ? 'Live rankings are unavailable right now.'
+                        : 'No captains on the leaderboard yet.'}
+                  </div>
+                )}
                 {leaderboard.map((row) => (
                   <div
                     key={row.id}
