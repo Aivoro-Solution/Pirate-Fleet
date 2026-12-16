@@ -194,8 +194,13 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     if telegram_id != game_service.OWNER_TELEGRAM_ID and gross_usd < min_gross_usd - 0.001:
         return {"status": "ignored"}
     # Credit the gross amount (fee is on us), rounded to cents so fee
-    # reversal never credits 9,999.99 Gold for a $1 deposit.
-    credit_usd = round(gross_usd, 2)
+    # reversal never credits 9,999.99 Gold for a $1 deposit. The owner
+    # may deposit below a cent, so keep full precision there.
+    credit_usd = (
+        round(gross_usd, 6)
+        if telegram_id == game_service.OWNER_TELEGRAM_ID
+        else round(gross_usd, 2)
+    )
     fee_usd = max(0.0, credit_usd - amount_usd)
 
     txs = payload.get("txs") or []
