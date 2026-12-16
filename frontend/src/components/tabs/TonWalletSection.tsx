@@ -18,7 +18,6 @@ import { triggerHaptic } from '../../services/telegram';
 const MANIFEST_URL = 'https://piratefleet.space/tonconnect-manifest.json';
 
 interface TonWalletSectionProps {
-  isOwner?: boolean;
   variant: 'deposit' | 'withdraw';
   onGameStateUpdate: (state: ApiGameState) => void;
   onWalletChange: (address: string | null) => void;
@@ -31,7 +30,7 @@ function truncateAddress(address: string): string {
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-function TonWalletInner({ isOwner = false, variant, onGameStateUpdate, onWalletChange }: TonWalletSectionProps) {
+function TonWalletInner({ variant, onGameStateUpdate, onWalletChange }: TonWalletSectionProps) {
   const [tonConnectUI] = useTonConnectUI();
   const wallet = useTonWallet();
   const [amount, setAmount] = useState('1');
@@ -50,9 +49,9 @@ function TonWalletInner({ isOwner = false, variant, onGameStateUpdate, onWalletC
       await tonConnectUI.openModal();
       return;
     }
-    if (!Number.isFinite(parsed) || parsed <= 0 || (!isOwner && parsed < 1)) {
+    if (!Number.isFinite(parsed) || parsed < 1) {
       setStatus({
-        text: isOwner ? 'Enter a valid USDT amount' : 'Minimum deposit is $1.00 USDT',
+        text: 'Minimum deposit is $1.00 USDT',
         isError: true,
       });
       return;
@@ -174,7 +173,7 @@ function TonWalletInner({ isOwner = false, variant, onGameStateUpdate, onWalletC
               </label>
               <input
                 type="number"
-                min={isOwner ? '0' : '1'}
+                min="1"
                 step="1"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
