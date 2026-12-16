@@ -124,6 +124,7 @@ export interface GameState {
   lastWithdrawAt: number | null;
   partnerBalance: number;
   totalDepositedUsdt: number;
+  isOwner: boolean;
   referredBy: string | null;
   quests: QuestItem[];
   transactions: WalletTx[];
