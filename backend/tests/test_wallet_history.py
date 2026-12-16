@@ -1,4 +1,5 @@
 import sys
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config.database import Base
-from src.models.entities import User, WalletTransaction, Withdrawal
+from src.models.entities import TonDepositIntent, User, WalletTransaction, Withdrawal
 from src.services import game_service
 from src.utils.seed import seed_maps
 
@@ -54,7 +55,7 @@ def test_wallet_history_only_own_entries_latest_first(db_session):
     assert len(hist.deposits) == 3
     assert hist.deposits[0].currency == "DOGE"
     assert hist.deposits[0].network == "Dogecoin"
-    assert hist.deposits[0].status == "Credited"
+    assert hist.deposits[0].status == "Completed"
     assert hist.deposits[0].gold_credited == 20000
     assert len(hist.withdrawals) == 1
     assert hist.withdrawals[0].network == "Polygon"
@@ -68,3 +69,43 @@ def test_wallet_history_empty(db_session):
     hist = game_service.get_wallet_history(db_session, telegram_id=333)
     assert hist.deposits == []
     assert hist.withdrawals == []
+
+
+def test_wallet_history_ton_intent_statuses(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=444, username="d")
+    user = db_session.query(User).filter_by(telegram_id=444).one()
+    now = datetime.now(timezone.utc)
+    # Fresh intent: still verifiable -> Pending.
+    db_session.add(TonDepositIntent(
+        user_id=user.id, sender_address="0:AA", amount_usdt=Decimal("2"),
+        status="PENDING", created_at=now, expires_at=now + timedelta(minutes=30),
+    ))
+    # Long-expired intent: no transfer landed -> Rejected (lazily expired).
+    db_session.add(TonDepositIntent(
+        user_id=user.id, sender_address="0:BB", amount_usdt=Decimal("3"),
+        status="PENDING",
+        created_at=now - timedelta(hours=2), expires_at=now - timedelta(hours=1),
+    ))
+    # Confirmed intent already credited: shown once, via the wallet tx.
+    db_session.add(WalletTransaction(
+        user_id=user.id, tx_type="deposit", network="USDT-TON",
+        amount_usdt=Decimal("1"), amount_gold=Decimal("10000"),
+        status="Confirmed", tx_hash="tonhash1", created_at=now,
+    ))
+    db_session.add(TonDepositIntent(
+        user_id=user.id, sender_address="0:CC", amount_usdt=Decimal("1"),
+        status="CONFIRMED", tx_hash="tonhash1",
+        created_at=now, expires_at=now + timedelta(minutes=30),
+    ))
+    db_session.commit()
+
+    hist = game_service.get_wallet_history(db_session, telegram_id=444)
+    statuses = sorted((d.amount_usd, d.status) for d in hist.deposits)
+    assert statuses == [(1.0, "Completed"), (2.0, "Pending"), (3.0, "Rejected")]
+    pending = next(d for d in hist.deposits if d.status == "Pending")
+    assert pending.gold_credited == 0
+    assert pending.status_detail
+    rejected = next(d for d in hist.deposits if d.status == "Rejected")
+    assert rejected.gold_credited == 0
+    expired = db_session.query(TonDepositIntent).filter_by(sender_address="0:BB").one()
+    assert expired.status == "EXPIRED"
