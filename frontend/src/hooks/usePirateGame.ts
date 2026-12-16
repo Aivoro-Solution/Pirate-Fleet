@@ -1422,7 +1422,14 @@ export function usePirateGame(initialStartParam?: string) {
         };
       }
 
-      const goldRequired = Math.round(amountUsdt * WITHDRAW_GOLD_PER_USDT);
+      // The owner can withdraw any amount, so keep fractional Gold for
+      // tiny amounts instead of rounding the cost to whole Gold.
+      const goldRequired = current.isOwner
+        ? Number((amountUsdt * WITHDRAW_GOLD_PER_USDT).toFixed(4))
+        : Math.round(amountUsdt * WITHDRAW_GOLD_PER_USDT);
+      if (goldRequired <= 0) {
+        return { ok: false, error: 'Enter a valid USDT amount' };
+      }
       if (!current.isOwner && goldRequired < MIN_WITHDRAW_GOLD) {
         triggerHaptic('medium');
         return { ok: false, error: 'Minimum withdrawal is 50,000 GOLD ($1.00 USDT)' };
