@@ -99,6 +99,72 @@ def test_owner_withdraws_without_deposit_gate_minimum_or_cooldown(db_session):
     assert state.gold_balance == 90_000
 
 
+def test_owner_tiny_withdrawal_fee_free_on_every_network(db_session):
+    from decimal import Decimal
+
+    from src.models.entities import Withdrawal
+
+    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
+    _give_gold(db_session, OWNER_TELEGRAM_ID, 10_000)
+
+    # 50 Gold = $0.001: far below every minimum, and below the old
+    # $0.25/$0.20 network fees, on each payout network without TON Connect.
+    cases = [
+        ("USDT-BEP20", BEP20_ADDR),
+        ("USDT-Polygon", BEP20_ADDR),
+        ("USDT-TON", TON_ADDR),
+    ]
+    for network, address in cases:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=OWNER_TELEGRAM_ID,
+            network=network,
+            address=address,
+            amount_gold=50,
+        )
+    rows = db_session.query(Withdrawal).order_by(Withdrawal.id).all()
+    assert [r.network for r in rows] == [c[0] for c in cases]
+    for row in rows:
+        assert Decimal(row.fee_usdt) == 0
+        assert Decimal(row.net_amount_usdt) == Decimal(row.amount_usdt) == Decimal("0.001")
+
+    # Even 1 Gold ($0.00002) goes through at full precision.
+    game_service.request_withdrawal(
+        db_session,
+        telegram_id=OWNER_TELEGRAM_ID,
+        network="USDT-TON",
+        address=TON_ADDR,
+        amount_gold=1,
+    )
+    last = db_session.query(Withdrawal).order_by(Withdrawal.id.desc()).first()
+    assert Decimal(last.amount_usdt) == Decimal("0.00002")
+    assert Decimal(last.net_amount_usdt) == Decimal("0.00002")
+
+
+def test_player_fee_and_net_minimum_still_apply(db_session):
+    from decimal import Decimal
+
+    from src.models.entities import Withdrawal
+
+    game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
+    _give_gold(db_session, 424242, 500_000)
+    game_service.deposit_usdt(
+        db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=10
+    )
+
+    # $1 on BEP20: $0.25 fee leaves $0.75, at or above the $0.50 net floor.
+    game_service.request_withdrawal(
+        db_session,
+        telegram_id=424242,
+        network="USDT-BEP20",
+        address=BEP20_ADDR,
+        amount_gold=50_000,
+    )
+    row = db_session.query(Withdrawal).one()
+    assert Decimal(row.fee_usdt) == Decimal("0.25")
+    assert Decimal(row.net_amount_usdt) == Decimal("0.75")
+
+
 def test_owner_still_needs_balance_and_valid_address(db_session):
     game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
     _give_gold(db_session, OWNER_TELEGRAM_ID, 5_000)
