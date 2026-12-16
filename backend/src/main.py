@@ -50,6 +50,23 @@ def _ensure_new_user_columns() -> None:
                     conn.execute(
                         text(f"ALTER TABLE withdrawals ADD COLUMN {col_name} NUMERIC(12, 6)")
                     )
+            if "rejected_at" not in withdrawal_cols:
+                conn.execute(
+                    text("ALTER TABLE withdrawals ADD COLUMN rejected_at TIMESTAMP WITH TIME ZONE")
+                )
+            if "reject_reason" not in withdrawal_cols:
+                conn.execute(
+                    text("ALTER TABLE withdrawals ADD COLUMN reject_reason VARCHAR(256)")
+                )
+        if "wallet_transactions" in inspector.get_table_names():
+            wallet_cols = {c["name"] for c in inspector.get_columns("wallet_transactions")}
+            if "withdrawal_id" not in wallet_cols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE wallet_transactions ADD COLUMN withdrawal_id INTEGER "
+                        "REFERENCES withdrawals(id)"
+                    )
+                )
             # Widen USDT amount columns to 6 decimals so tiny withdrawals
             # are stored exactly instead of rounding to zero.
             if engine.dialect.name == "postgresql":
