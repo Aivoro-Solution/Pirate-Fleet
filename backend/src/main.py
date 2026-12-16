@@ -82,6 +82,27 @@ async def _name_flag_check_loop() -> None:
         await asyncio.sleep(NAME_FLAG_CHECK_INTERVAL_SECONDS)
 
 
+def _run_ton_payout_reconcile() -> None:
+    from src.services.ton_payout import reconcile_claimed_payouts
+
+    db = SessionLocal()
+    try:
+        reconcile_claimed_payouts(db)
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+async def _ton_payout_reconcile_loop() -> None:
+    """Every minute, finish any auto payout whose transfer landed on
+    chain but whose confirmation was interrupted (crash/restart)."""
+    await asyncio.sleep(30)
+    while True:
+        await asyncio.to_thread(_run_ton_payout_reconcile)
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -92,10 +113,12 @@ async def lifespan(_: FastAPI):
     finally:
         db.close()
     task = asyncio.create_task(_name_flag_check_loop())
+    payout_task = asyncio.create_task(_ton_payout_reconcile_loop())
     try:
         yield
     finally:
         task.cancel()
+        payout_task.cancel()
 
 
 app = FastAPI(
