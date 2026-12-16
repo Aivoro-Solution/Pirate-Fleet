@@ -23,8 +23,12 @@ Safety rules:
 """
 
 import asyncio
+import hashlib
+import hmac
+import inspect
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -149,33 +153,177 @@ def _jetton_transfer_body(destination: str, amount_nano: int, query_id: int):
 
 
 def _load_pytoniq():
-    from pytoniq import LiteBalancer, WalletV4R2, WalletV5R1
+    from pytoniq import LiteBalancer, WalletV3R2, WalletV4R2, WalletV5R1
 
-    return LiteBalancer, WalletV4R2, WalletV5R1
+    return LiteBalancer, (WalletV4R2, WalletV5R1, WalletV3R2)
 
 
-async def _select_wallet(balancer, words: list[str], wallet_classes):
-    """Derive the wallet for the configured seed. pytoniq's
-    ``from_mnemonic`` is a coroutine and MUST be awaited; the derived
-    address must equal the configured payout address."""
-    for wallet_cls in wallet_classes:
-        candidate = await wallet_cls.from_mnemonic(balancer, words)
-        if normalize_ton_address(candidate.address.to_str()) == _payout_raw():
-            return candidate
+# Seed derivations the payout wallet may use. The owner's wallet has a
+# 12-word BIP39 phrase, so TON-native (24-word) derivation alone is not
+# enough: BIP39 phrases derive the Ed25519 key via SLIP-0010.
+DERIVATION_TON_NATIVE = "ton-native"
+DERIVATION_BIP39_SLIP10 = "bip39-slip10-44-607-0"
+DERIVATION_BIP39_SLIP10_00 = "bip39-slip10-44-607-0-0"
+
+
+def _bip39_seed(words: list[str]) -> bytes:
+    phrase = unicodedata.normalize("NFKD", " ".join(words))
+    salt = unicodedata.normalize("NFKD", "mnemonic")
+    return hashlib.pbkdf2_hmac("sha512", phrase.encode(), salt.encode(), 2048, 64)
+
+
+def _slip10_ed25519_key(seed: bytes, path: list[int]) -> bytes:
+    """SLIP-0010 Ed25519 private key for a hardened derivation path
+    (path entries are given without the hardened bit)."""
+    digest = hmac.new(b"ed25519 seed", seed, hashlib.sha512).digest()
+    key, chain = digest[:32], digest[32:]
+    for index in path:
+        digest = hmac.new(
+            chain,
+            b"\x00" + key + (index + 0x80000000).to_bytes(4, "big"),
+            hashlib.sha512,
+        ).digest()
+        key, chain = digest[:32], digest[32:]
+    return key
+
+
+def derive_candidate_keys(words: list[str]) -> list[tuple[str, bytes]]:
+    """(derivation name, 64-byte secret key) for every way the payout
+    seed might derive its key. When ``TON_PAYOUT_DERIVATION`` is set
+    (the seed script saves it after a verified address match), only
+    that derivation is used."""
+    from pytoniq_core.crypto.keys import (
+        crypto_sign_seed_keypair,
+        mnemonic_to_private_key,
+    )
+
+    candidates: list[tuple[str, bytes]] = []
+    try:
+        _, secret_key = mnemonic_to_private_key(words)
+        candidates.append((DERIVATION_TON_NATIVE, secret_key))
+    except Exception:
+        pass
+    seed = _bip39_seed(words)
+    for name, path in (
+        (DERIVATION_BIP39_SLIP10, [44, 607, 0]),
+        (DERIVATION_BIP39_SLIP10_00, [44, 607, 0, 0]),
+    ):
+        _, secret_key = crypto_sign_seed_keypair(_slip10_ed25519_key(seed, path))
+        candidates.append((name, secret_key))
+    configured = (settings.ton_payout_derivation or "").strip()
+    if configured:
+        filtered = [c for c in candidates if c[0] == configured]
+        if filtered:
+            return filtered
+    return candidates
+
+
+async def _wallet_from_key(wallet_cls, balancer, secret_key: bytes):
+    # WalletV3R2/V4R2 pick the contract version through a ``version``
+    # argument (defaulting to v3r2!); WalletV5R1 instead needs the
+    # network id (-239 = mainnet) to build its wallet id.
+    params = inspect.signature(wallet_cls.from_private_key).parameters
+    if "version" in params:
+        return await wallet_cls.from_private_key(
+            balancer, secret_key, version=wallet_cls.VERSION
+        )
+    if "network_global_id" in params:
+        return await wallet_cls.from_private_key(
+            balancer, secret_key, network_global_id=-239
+        )
+    return await wallet_cls.from_private_key(balancer, secret_key)
+
+
+def offline_wallet_address(wallet_cls, public_key: bytes) -> str:
+    """Wallet address for a public key, computed locally from the
+    contract code+data hash — no network needed, so seed verification
+    never depends on lite-server availability."""
+    hook = getattr(wallet_cls, "offline_address", None)
+    if hook is not None:
+        return hook(public_key)
+    import importlib
+
+    from pytoniq_core import Address, StateInit
+
+    module = importlib.import_module(wallet_cls.__module__)
+    code_attrs = {
+        "WalletV3R2": "WALLET_V3_R2_CODE",
+        "WalletV4R2": "WALLET_V4_R2_CODE",
+        "WalletV5R1": "WALLET_V5_R1_CODE",
+    }
+    code = getattr(module, code_attrs[wallet_cls.__name__])
+    params = inspect.signature(wallet_cls.create_data_cell).parameters
+    if "network_global_id" in params:
+        data = wallet_cls.create_data_cell(
+            public_key=public_key, network_global_id=-239
+        )
+    else:
+        data = wallet_cls.create_data_cell(public_key=public_key)
+    state_init = StateInit(code=code, data=data)
+    return Address((0, state_init.serialize().hash)).to_str()
+
+
+def match_payout_derivation(words: list[str], wallet_classes):
+    """Find which derivation of a seed phrase owns the payout wallet.
+
+    Tries every derivation (TON-native and BIP39/SLIP-0010) against
+    every wallet version, computing addresses offline, and returns
+    ``(derivation_name, wallet_cls, secret_key)`` for the one whose
+    address equals the configured payout address. The address match
+    is the safety gate: a wrong derivation would pay from the wrong
+    wallet, so anything that does not match exactly is rejected."""
+    from pytoniq_core.crypto.keys import private_key_to_public_key
+
+    target = _payout_raw()
+    for derivation, secret_key in derive_candidate_keys(words):
+        public_key = private_key_to_public_key(secret_key)
+        for wallet_cls in wallet_classes:
+            try:
+                address = offline_wallet_address(wallet_cls, public_key)
+            except BaseException as exc:
+                # pytoniq's WalletError inherits BaseException, not
+                # Exception — catch it too, but never swallow
+                # interrupts or cancellation.
+                if isinstance(
+                    exc, (KeyboardInterrupt, SystemExit, asyncio.CancelledError)
+                ):
+                    raise
+                continue
+            if normalize_ton_address(address) == target:
+                return derivation, wallet_cls, secret_key
     raise PayoutError(
         "Seed phrase does not match the payout wallet address. "
         "Auto-payout stopped; check the seed on the VM."
     )
 
 
+async def select_payout_wallet(balancer, words: list[str], wallet_classes):
+    """Build the live payout wallet for a seed phrase: match the
+    derivation offline first, then bind that key to the balancer and
+    re-check the address before returning ``(wallet, derivation)``."""
+    derivation, wallet_cls, secret_key = match_payout_derivation(words, wallet_classes)
+    wallet = await _wallet_from_key(wallet_cls, balancer, secret_key)
+    if normalize_ton_address(wallet.address.to_str()) != _payout_raw():
+        raise PayoutError(
+            "Seed phrase does not match the payout wallet address. "
+            "Auto-payout stopped; check the seed on the VM."
+        )
+    return wallet, derivation
+
+
+async def _select_wallet(balancer, words: list[str], wallet_classes):
+    wallet, _derivation = await select_payout_wallet(balancer, words, wallet_classes)
+    return wallet
+
+
 async def _send_async(destination: str, amount_nano: int, query_id: int) -> None:
-    LiteBalancer, WalletV4R2, WalletV5R1 = _load_pytoniq()
+    LiteBalancer, wallet_classes = _load_pytoniq()
 
     words = settings.ton_payout_mnemonic.split()
     balancer = LiteBalancer.from_mainnet_config()
     await balancer.start_up()
     try:
-        wallet = await _select_wallet(balancer, words, (WalletV4R2, WalletV5R1))
+        wallet = await _select_wallet(balancer, words, wallet_classes)
         jetton_wallet = fetch_payout_jetton_wallet()
         body = _jetton_transfer_body(destination, amount_nano, query_id)
         try:
