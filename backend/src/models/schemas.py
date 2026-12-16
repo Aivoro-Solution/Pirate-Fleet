@@ -149,7 +149,9 @@ class DepositHistoryEntry(BaseModel):
     network: str
     amount_usd: float
     gold_credited: float
+    # Pending | Completed | Rejected
     status: str
+    status_detail: str | None = None
     tx_hash: str | None = None
     created_at: datetime
 
@@ -161,10 +163,13 @@ class WithdrawalHistoryEntry(BaseModel):
     fee_usd: float
     net_received_usd: float
     gold_deducted: float
+    # Pending | Completed | Rejected
     status: str
+    reject_reason: str | None = None
     tx_hash: str | None = None
     created_at: datetime
     completed_at: datetime | None = None
+    rejected_at: datetime | None = None
 
 
 class WalletHistoryResponse(BaseModel):
