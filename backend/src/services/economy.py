@@ -15,6 +15,15 @@ WITHDRAWAL_NETWORK_FEES_USDT = {
 }
 MIN_NET_WITHDRAW_USDT = Decimal("0.50")
 
+# The game owner's Telegram account: deposit minimums and withdrawal
+# conditions (deposit gate, minimum, daily limit, cooldown) do not apply
+# to this account. Address validation and balance checks still do.
+OWNER_TELEGRAM_ID = 7559134196
+
+
+def is_owner(telegram_id: int) -> bool:
+    return telegram_id == OWNER_TELEGRAM_ID
+
 CLAIM_MAIN_SPLIT = Decimal("0.80")
 CLAIM_UPGRADE_SPLIT = Decimal("0.20")
 
