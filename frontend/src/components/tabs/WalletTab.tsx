@@ -9,14 +9,17 @@ import {
   TriangleAlert,
   Wallet,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  ApiGameState,
   ApiWalletHistory,
   getDepositAddressApi,
   getPricesApi,
   getWalletHistoryApi,
 } from '../../services/api';
+
+const TonWalletSection = lazy(() => import('./TonWalletSection'));
 import { DEPOSIT_GOLD_PER_USDT, WITHDRAW_GOLD_PER_USDT } from '../../data/harbors';
 import { TreasuryEntry, WalletNetwork, WalletTx } from '../../types/game';
 import { formatCooldownHMS, MIN_DEPOSIT_FOR_WITHDRAW_USDT, MIN_DEPOSIT_USDT } from '../../utils/economy';
@@ -65,8 +68,10 @@ interface WalletTabProps {
     type: 'deposit' | 'withdraw',
     network: WalletNetwork,
     amountUsdt: number,
-    address?: string
+    address?: string,
+    viaTonConnect?: boolean
   ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  onGameStateUpdate: (state: ApiGameState) => void;
 }
 
 /** Minimum deposit in coin amount for a USD minimum, with a small buffer
@@ -108,6 +113,7 @@ export function WalletTab({
   withdrawCooldownSeconds,
   treasuryLedger,
   onSubmitTx,
+  onGameStateUpdate,
 }: WalletTabProps) {
   const [mode, setMode] = useState<'deposit' | 'withdraw'>('deposit');
   const [network, setNetwork] = useState<WalletNetwork>('USDT-TON');
@@ -122,6 +128,13 @@ export function WalletTab({
   const [copied, setCopied] = useState(false);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [history, setHistory] = useState<ApiWalletHistory | null>(null);
+  const [tonWalletAddress, setTonWalletAddress] = useState<string | null>(null);
+  const [useTonWallet, setUseTonWallet] = useState(false);
+
+  const handleTonWalletChange = useCallback((address: string | null) => {
+    setTonWalletAddress(address);
+    if (!address) setUseTonWallet(false);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,7 +198,8 @@ useEffect(() => {
   const usdtEstimate = (goldBalance / WITHDRAW_GOLD_PER_USDT).toFixed(2);
   const parsedAmount = Number(amount) || 0;
   const withdrawGoldCost = Math.round(parsedAmount * WITHDRAW_GOLD_PER_USDT);
-  const networkFeeUsd = network === 'USDT-Polygon' ? 0.2 : 0.25;
+  const viaTonConnect = network === 'USDT-TON' && useTonWallet && !!tonWalletAddress;
+  const networkFeeUsd = viaTonConnect ? 0 : network === 'USDT-Polygon' ? 0.2 : 0.25;
   const netReceiveUsd = Math.max(parsedAmount - networkFeeUsd, 0);
   const isCooldownActive = withdrawCooldownSeconds > 0;
   const latestTreasury = treasuryLedger[0];
@@ -208,13 +222,14 @@ useEffect(() => {
       setShowDepositPopup(true);
       return;
     }
-    if (mode === 'withdraw' && withdrawAddr.trim().length < 6) {
+    const effectiveAddress = viaTonConnect ? (tonWalletAddress ?? '') : withdrawAddr.trim();
+    if (mode === 'withdraw' && effectiveAddress.length < 6) {
       setFeedback({ text: `Enter a valid ${network} wallet address`, isError: true });
       window.setTimeout(() => setFeedback(null), 2400);
       return;
     }
 
-    const res = await onSubmitTx(mode, network, parsedAmount, withdrawAddr.trim());
+    const res = await onSubmitTx(mode, network, parsedAmount, effectiveAddress, viaTonConnect);
     if (res.ok) {
       setFeedback({
         text:
@@ -312,6 +327,24 @@ useEffect(() => {
 
         {mode === 'deposit' ? (
           <div className="mt-2.5 space-y-2.5">
+            <Suspense
+              fallback={
+                <div className="rounded-2xl border-2 border-cyan-700/40 bg-cyan-500/10 px-3 py-3 text-center text-[11px] font-bold text-cyan-950/75">
+                  Loading TON wallet...
+                </div>
+              }
+            >
+              <TonWalletSection
+                variant="deposit"
+                onGameStateUpdate={onGameStateUpdate}
+                onWalletChange={handleTonWalletChange}
+              />
+            </Suspense>
+
+            <p className="text-center text-[10px] font-extrabold uppercase tracking-widest text-amber-900/60">
+              — or deposit with other currencies —
+            </p>
+
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
                 Currency
@@ -554,17 +587,57 @@ useEffect(() => {
               </div>
             </div>
 
+            {network === 'USDT-TON' && (
+              <>
+                <Suspense
+                  fallback={
+                    <div className="rounded-2xl border-2 border-cyan-700/40 bg-cyan-500/10 px-3 py-3 text-center text-[11px] font-bold text-cyan-950/75">
+                      Loading TON wallet...
+                    </div>
+                  }
+                >
+                  <TonWalletSection
+                    variant="withdraw"
+                    onGameStateUpdate={onGameStateUpdate}
+                    onWalletChange={handleTonWalletChange}
+                  />
+                </Suspense>
+                {tonWalletAddress && (
+                  <button
+                    type="button"
+                    onClick={() => setUseTonWallet((v) => !v)}
+                    className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border-2 font-display text-[12px] transition-all active:scale-[0.98] cursor-pointer ${
+                      useTonWallet
+                        ? 'border-emerald-600 bg-emerald-500/20 text-emerald-950'
+                        : 'border-cyan-700/40 bg-white/55 text-cyan-950'
+                    }`}
+                  >
+                    {useTonWallet ? <Check className="h-4 w-4" /> : <Wallet className="h-4 w-4" />}
+                    {useTonWallet
+                      ? 'Withdrawing to connected wallet — No fee'
+                      : 'Withdraw to connected wallet — No fee'}
+                  </button>
+                )}
+              </>
+            )}
+
             <div>
               <label className="block text-[10px] font-extrabold uppercase tracking-widest text-amber-900/80">
                 Your {network} address
               </label>
               <input
                 type="text"
-                value={withdrawAddr}
+                value={viaTonConnect ? (tonWalletAddress ?? '') : withdrawAddr}
                 onChange={(e) => setWithdrawAddr(e.target.value)}
+                disabled={viaTonConnect}
                 placeholder={`Your ${network} address...`}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-amber-800/35 bg-white/85 px-3 font-mono text-xs font-bold text-amber-950 outline-none focus:border-amber-600"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-amber-800/35 bg-white/85 px-3 font-mono text-xs font-bold text-amber-950 outline-none focus:border-amber-600 disabled:opacity-70"
               />
+              {viaTonConnect && (
+                <p className="mt-1 text-[10px] font-bold text-emerald-800">
+                  No fee on this withdrawal — you receive the full amount.
+                </p>
+              )}
             </div>
 
             <div>
