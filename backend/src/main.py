@@ -116,6 +116,7 @@ _RATE_LIMITS: list[tuple[str, int, int]] = [
     ("/api/support/tickets", 5, 3600),
     ("/api/wallet/withdraw", 10, 3600),
     ("/api/wallet/deposit/address", 30, 3600),
+    ("/api/wallet/tonconnect/", 60, 3600),
     ("/api/ads/", 60, 3600),
     ("/api/auth/init", 60, 60),
     ("/api/oxapay/webhook", 300, 60),
