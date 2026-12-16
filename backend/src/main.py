@@ -48,7 +48,17 @@ def _ensure_new_user_columns() -> None:
             for col_name in ("fee_usdt", "net_amount_usdt"):
                 if col_name not in withdrawal_cols:
                     conn.execute(
-                        text(f"ALTER TABLE withdrawals ADD COLUMN {col_name} NUMERIC(12, 4)")
+                        text(f"ALTER TABLE withdrawals ADD COLUMN {col_name} NUMERIC(12, 6)")
+                    )
+            # Widen USDT amount columns to 6 decimals so tiny withdrawals
+            # are stored exactly instead of rounding to zero.
+            if engine.dialect.name == "postgresql":
+                for col_name in ("amount_usdt", "fee_usdt", "net_amount_usdt"):
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE withdrawals ALTER COLUMN {col_name} "
+                            "TYPE NUMERIC(12, 6)"
+                        )
                     )
         if "crew_contracts" in inspector.get_table_names():
             contract_cols = {c["name"] for c in inspector.get_columns("crew_contracts")}
