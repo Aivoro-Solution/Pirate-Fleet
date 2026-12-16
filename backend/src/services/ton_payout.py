@@ -148,28 +148,63 @@ def _jetton_transfer_body(destination: str, amount_nano: int, query_id: int):
     )
 
 
-async def _send_async(destination: str, amount_nano: int, query_id: int) -> None:
+def _load_pytoniq():
     from pytoniq import LiteBalancer, WalletV4R2, WalletV5R1
+
+    return LiteBalancer, WalletV4R2, WalletV5R1
+
+
+async def _select_wallet(balancer, words: list[str], wallet_classes):
+    """Derive the wallet for the configured seed. pytoniq's
+    ``from_mnemonic`` is a coroutine and MUST be awaited; the derived
+    address must equal the configured payout address."""
+    for wallet_cls in wallet_classes:
+        candidate = await wallet_cls.from_mnemonic(balancer, words)
+        if normalize_ton_address(candidate.address.to_str()) == _payout_raw():
+            return candidate
+    raise PayoutError(
+        "Seed phrase does not match the payout wallet address. "
+        "Auto-payout stopped; check the seed on the VM."
+    )
+
+
+async def _send_async(destination: str, amount_nano: int, query_id: int) -> None:
+    LiteBalancer, WalletV4R2, WalletV5R1 = _load_pytoniq()
 
     words = settings.ton_payout_mnemonic.split()
     balancer = LiteBalancer.from_mainnet_config()
     await balancer.start_up()
     try:
-        wallet = None
-        for wallet_cls in (WalletV4R2, WalletV5R1):
-            candidate = wallet_cls.from_mnemonic(balancer, words)
-            if normalize_ton_address(candidate.address.to_str()) == _payout_raw():
-                wallet = candidate
-                break
-        if wallet is None:
-            raise PayoutError(
-                "Seed phrase does not match the payout wallet address. "
-                "Auto-payout stopped; check the seed on the VM."
-            )
+        wallet = await _select_wallet(balancer, words, (WalletV4R2, WalletV5R1))
         jetton_wallet = fetch_payout_jetton_wallet()
         body = _jetton_transfer_body(destination, amount_nano, query_id)
         try:
-            await wallet.transfer(jetton_wallet, ATTACH_NANO, body)
+            # A fresh payout wallet may still be undeployed on chain:
+            # get_seqno fails there and the external message must carry
+            # the state_init or the network drops it. seqno is 0.
+            try:
+                seqno = await wallet.get_seqno()
+            except Exception:
+                if not getattr(wallet, "is_uninitialized", False):
+                    raise
+                seqno = 0
+            wallet_message = wallet.create_wallet_internal_message(
+                destination=jetton_wallet, value=ATTACH_NANO, body=body
+            )
+            transfer_msg = wallet.raw_create_transfer_msg(
+                private_key=wallet.private_key,
+                seqno=seqno,
+                wallet_id=wallet.wallet_id,
+                messages=[wallet_message],
+            )
+            await wallet.send_external(
+                state_init=(
+                    wallet.state_init
+                    if getattr(wallet, "is_uninitialized", False)
+                    else None
+                ),
+                body=transfer_msg,
+            )
         except PayoutError:
             raise
         except Exception as exc:
@@ -180,38 +215,67 @@ async def _send_async(destination: str, amount_nano: int, query_id: int) -> None
         await balancer.close_all()
 
 
-def _poll_tx_hash(destination_raw: str, amount_nano: int, start_utime: int) -> str | None:
+def _match_transfer(
+    tr: dict,
+    destination_raw: str,
+    amount_nano: int,
+    query_id: int,
+    start_utime: int,
+) -> str | None:
+    """Tx hash when a Toncenter jetton transfer is exactly this payout:
+    sent by the payout wallet, to the destination, for the amount, and
+    carrying this withdrawal's query_id. Matching on query_id+source
+    keeps a same-amount manual transfer from being mistaken for ours."""
+    if not isinstance(tr, dict) or tr.get("transaction_aborted"):
+        return None
+    if str(tr.get("query_id") or "") != str(query_id):
+        return None
+    if normalize_ton_address(str(tr.get("source") or "")) != _payout_raw():
+        return None
+    if normalize_ton_address(str(tr.get("destination") or "")) != destination_raw:
+        return None
+    try:
+        if int(str(tr.get("amount") or "0")) != amount_nano:
+            return None
+        if int(tr.get("transaction_now") or 0) < start_utime:
+            return None
+    except (TypeError, ValueError):
+        return None
+    tx_hash = _tx_hash_hex(str(tr.get("transaction_hash") or ""))
+    return tx_hash or None
+
+
+def _find_transfer(
+    destination_raw: str, amount_nano: int, query_id: int, start_utime: int
+) -> str | None:
+    data = _toncenter_get(
+        "/jetton/transfers",
+        {
+            "owner_address": settings.ton_payout_address,
+            "jetton_master": settings.ton_usdt_jetton_master,
+            "direction": "out",
+            "limit": 50,
+            "start_utime": start_utime,
+        },
+    )
+    for tr in data.get("jetton_transfers") or []:
+        tx_hash = _match_transfer(tr, destination_raw, amount_nano, query_id, start_utime)
+        if tx_hash:
+            return tx_hash
+    return None
+
+
+def _poll_tx_hash(
+    destination_raw: str, amount_nano: int, start_utime: int, query_id: int
+) -> str | None:
     deadline = time.time() + POLL_SECONDS
     while time.time() < deadline:
         try:
-            data = _toncenter_get(
-                "/jetton/transfers",
-                {
-                    "owner_address": settings.ton_payout_address,
-                    "jetton_master": settings.ton_usdt_jetton_master,
-                    "direction": "out",
-                    "limit": 20,
-                    "start_utime": start_utime,
-                },
-            )
+            tx_hash = _find_transfer(destination_raw, amount_nano, query_id, start_utime)
         except PayoutError:
-            time.sleep(5)
-            continue
-        for tr in data.get("jetton_transfers") or []:
-            if not isinstance(tr, dict) or tr.get("transaction_aborted"):
-                continue
-            if normalize_ton_address(str(tr.get("destination") or "")) != destination_raw:
-                continue
-            try:
-                if int(str(tr.get("amount") or "0")) != amount_nano:
-                    continue
-                if int(tr.get("transaction_now") or 0) < start_utime:
-                    continue
-            except (TypeError, ValueError):
-                continue
-            tx_hash = _tx_hash_hex(str(tr.get("transaction_hash") or ""))
-            if tx_hash:
-                return tx_hash
+            tx_hash = None
+        if tx_hash:
+            return tx_hash
         time.sleep(5)
     return None
 
@@ -229,7 +293,7 @@ def send_usdt(destination: str, amount_usdt: Decimal, query_id: int) -> str:
         raise PayoutError("Payout amount is too small.")
     start_utime = int(time.time()) - 10
     asyncio.run(_send_async(destination, amount_nano, query_id))
-    tx_hash = _poll_tx_hash(destination_raw, amount_nano, start_utime)
+    tx_hash = _poll_tx_hash(destination_raw, amount_nano, start_utime, query_id)
     if tx_hash is None:
         raise PayoutError(
             "Transfer was sent but not confirmed on chain yet. "
@@ -342,16 +406,69 @@ def try_auto_payout(db: Session, withdrawal_id: int, now: datetime | None = None
     return "completed"
 
 
+def reconcile_claimed_payouts(db: Session) -> int:
+    """Recover claimed-but-unfinished auto payouts from chain evidence.
+
+    A crash or restart between broadcast and confirmation leaves the
+    withdrawal PENDING with its claim marker. If the transfer is on
+    chain (matched by query_id), complete it and post the proof. If it
+    is not on chain, leave it claimed for manual checking — never pay
+    again from here. Returns how many withdrawals were completed."""
+    claimed = db.execute(
+        select(Withdrawal).where(
+            Withdrawal.status == "PENDING",
+            Withdrawal.network == "USDT-TON",
+            Withdrawal.fee_usdt == 0,
+            Withdrawal.payout_track_id.like(f"{CLAIM_PREFIX}-%"),
+        )
+    ).scalars().all()
+    completed = 0
+    for withdrawal in claimed:
+        destination_raw = normalize_ton_address(withdrawal.address)
+        if destination_raw is None:
+            continue
+        amount = Decimal(withdrawal.net_amount_usdt or withdrawal.amount_usdt)
+        amount_nano = int((amount * (10**USDT_DECIMALS)).to_integral_value())
+        created_at = withdrawal.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        start_utime = int(created_at.timestamp()) - 600
+        try:
+            tx_hash = _find_transfer(
+                destination_raw, amount_nano, withdrawal.id, start_utime
+            )
+        except PayoutError:
+            continue
+        if not tx_hash:
+            continue
+        from src.services.oxapay_payout import complete_withdrawal
+
+        complete_withdrawal(db, withdrawal.id, tx_hash)
+        completed += 1
+        _notify(
+            f"✅ Auto-payout recovered for withdrawal #{withdrawal.id}: "
+            f"${amount} USDT to {withdrawal.address}.\n"
+            f"Tx: https://tonviewer.com/transaction/{tx_hash}\n"
+            "Proof posted to @PirateFleetPayments."
+        )
+    return completed
+
+
+# One send at a time: parallel threads would race on the wallet seqno.
+_SEND_LOCK = threading.Lock()
+
+
 def _worker(withdrawal_id: int) -> None:
     from src.config.database import SessionLocal
 
-    db = SessionLocal()
-    try:
-        try_auto_payout(db, withdrawal_id)
-    except Exception:
-        pass  # try_auto_payout already alerts the admin on known paths
-    finally:
-        db.close()
+    with _SEND_LOCK:
+        db = SessionLocal()
+        try:
+            try_auto_payout(db, withdrawal_id)
+        except Exception:
+            pass  # try_auto_payout already alerts the admin on known paths
+        finally:
+            db.close()
 
 
 def start_auto_payout(withdrawal_id: int) -> bool:
