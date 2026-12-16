@@ -1807,6 +1807,7 @@ def request_withdrawal(
     address: str,
     amount_gold: float,
     now: datetime | None = None,
+    via_ton_connect: bool = False,
 ) -> GameStateResponse:
     """
     Protected USDT withdrawal (USDT-BEP20 / USDT-TON / USDT-Polygon):
@@ -1815,8 +1816,16 @@ def request_withdrawal(
     - Enforces highest unlocked map's daily_withdraw_limit_usd ($1..$25).
     - Rejects if PENDING or COMPLETED withdrawal exists in the last 24 hours.
     - Requires at least $10 total confirmed deposits before any withdrawal.
+    - TON Connect payouts (connected wallet, USDT-TON only) take no fee
+      from the player; the owner covers the tiny network fee. Every
+      other path keeps its network fee.
     """
     now = now or _now_utc()
+    if via_ton_connect and network != "USDT-TON":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="TON wallet withdrawals are available on the TON network only.",
+        )
     # Validate the payout address format for the chosen network, so Gold is
     # never deducted for a payout that can never be sent.
     addr = address.strip()
@@ -1887,7 +1896,11 @@ def request_withdrawal(
     daily_limit_usd = max(m.daily_withdraw_limit_usd for m in maps)
 
     usdt_amount = (gold_dec / Decimal(WITHDRAW_GOLD_PER_USDT)).quantize(Decimal("0.0001"))
-    fee_usdt = WITHDRAWAL_NETWORK_FEES_USDT.get(network, Decimal("0"))
+    fee_usdt = (
+        Decimal("0")
+        if via_ton_connect
+        else WITHDRAWAL_NETWORK_FEES_USDT.get(network, Decimal("0"))
+    )
     net_amount_usdt = usdt_amount - fee_usdt
     if net_amount_usdt < MIN_NET_WITHDRAW_USDT:
         raise HTTPException(
@@ -1939,7 +1952,13 @@ def request_withdrawal(
         f"Net payout: ${net_amount_usdt} USDT\n"
         f"Network: {network}\n"
         f"Address: {address.strip()}\n"
-        f"Status: PENDING — send payout manually"
+        + (
+            "Via TON Connect — no fee taken from the player; "
+            "send the full amount from your TON wallet.\n"
+            if via_ton_connect
+            else ""
+        )
+        + "Status: PENDING — send payout manually"
     )
     return build_game_state(db, user, now)
 
