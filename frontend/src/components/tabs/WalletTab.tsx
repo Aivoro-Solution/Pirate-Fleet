@@ -203,14 +203,16 @@ useEffect(() => {
   const viaTonConnect = network === 'USDT-TON' && useTonWallet && !!tonWalletAddress;
   const networkFeeUsd = viaTonConnect ? 0 : network === 'USDT-Polygon' ? 0.2 : 0.25;
   const netReceiveUsd = Math.max(parsedAmount - networkFeeUsd, 0);
-  const isCooldownActive = withdrawCooldownSeconds > 0;
+  const isCooldownActive = !isOwner && withdrawCooldownSeconds > 0;
   const latestTreasury = treasuryLedger[0];
   const effectiveDailyLimitUsd = isOwner
     ? goldBalance / WITHDRAW_GOLD_PER_USDT
     : dailyWithdrawLimitUsd;
-  const maxWithdrawUsd = Math.floor(
-    Math.min(effectiveDailyLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
-  );
+  const maxWithdrawUsd = isOwner
+    ? Math.floor(goldBalance / WITHDRAW_GOLD_PER_USDT * 10000) / 10000
+    : Math.floor(
+        Math.min(effectiveDailyLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
+      );
 
   const handleSubmit = async () => {
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
