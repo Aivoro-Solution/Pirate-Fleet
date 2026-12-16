@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     ton_owner_address: str = "UQAzlLbQPqQl2SMDfQN2zOiuTu3bSxtz5ggD9WfyF0pIU298"
     ton_usdt_jetton_master: str = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs"
     toncenter_api_base: str = "https://toncenter.com/api/v3"
+    # TON Connect auto-payouts come from a dedicated hot wallet. The seed
+    # phrase is set on the VM only (hidden-prompt script); empty = manual.
+    ton_payout_address: str = "UQBC3D0mZTtKy0m5HYcwa11ORUCwU6CpgGn1TVWGHz6ukXYq"
+    ton_payout_mnemonic: str = ""
+    ton_auto_payout_daily_cap_usdt: float = 50.0
 
     @property
     def cors_origin_list(self) -> list[str]:
