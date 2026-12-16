@@ -1423,11 +1423,12 @@ export function usePirateGame(initialStartParam?: string) {
       }
 
       const goldRequired = Math.round(amountUsdt * WITHDRAW_GOLD_PER_USDT);
-      if (goldRequired < MIN_WITHDRAW_GOLD) {
+      if (!current.isOwner && goldRequired < MIN_WITHDRAW_GOLD) {
         triggerHaptic('medium');
         return { ok: false, error: 'Minimum withdrawal is 50,000 GOLD ($1.00 USDT)' };
       }
       if (
+        !current.isOwner &&
         current.lastWithdrawAt &&
         clickNow - current.lastWithdrawAt < WITHDRAW_COOLDOWN_SECONDS * 1000
       ) {
@@ -1440,7 +1441,7 @@ export function usePirateGame(initialStartParam?: string) {
         ),
         1
       );
-      if (amountUsdt > limitUsd) {
+      if (!current.isOwner && amountUsdt > limitUsd) {
         triggerHaptic('medium');
         return { ok: false, error: `Exceeds daily map-tier limit of $${limitUsd} USDT` };
       }
