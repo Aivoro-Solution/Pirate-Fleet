@@ -191,7 +191,7 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     # USDT on TRC20 carries a 0.46 USDT fixed fee, so the minimum deposit
     # there is $5 gross; everywhere else the minimum is $1 gross.
     min_gross_usd = 5.0 if fixed_fee else 1.0
-    if gross_usd < min_gross_usd - 0.001:
+    if telegram_id != game_service.OWNER_TELEGRAM_ID and gross_usd < min_gross_usd - 0.001:
         return {"status": "ignored"}
     # Credit the gross amount (fee is on us), rounded to cents so fee
     # reversal never credits 9,999.99 Gold for a $1 deposit.
