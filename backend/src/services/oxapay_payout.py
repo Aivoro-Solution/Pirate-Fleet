@@ -105,6 +105,9 @@ def get_payout_status(track_id: str) -> dict:
 
 
 GAME_URL = "https://piratefleet.space/"
+# Channel posts cannot use web_app buttons; a URL button to the bot is
+# the reliable form in @PirateFleetPayments.
+BOT_URL = "https://t.me/piratefleetx_bot"
 EXPLORER_TX_URLS = {
     "BEP20": "https://bscscan.com/tx/",
     "TON": "https://tonviewer.com/transaction/",
@@ -131,26 +134,68 @@ def payout_confirmation_text(withdrawal: Withdrawal) -> str:
     )
 
 
-def _post_payout_confirmation(db: Session, withdrawal: Withdrawal) -> None:
-    """English confirmation to @PirateFleetPayments (best-effort, no user identity)."""
+def post_payout_confirmation(withdrawal: Withdrawal) -> bool:
+    """English confirmation to @PirateFleetPayments (best-effort, no user
+    identity). Returns True when Telegram accepted the post."""
     if not settings.telegram_bot_token:
-        return
+        return False
     try:
-        httpx.post(
+        response = httpx.post(
             f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
             json={
                 "chat_id": PAYMENTS_CHANNEL_ID,
                 "text": payout_confirmation_text(withdrawal),
+                "disable_web_page_preview": True,
                 "reply_markup": {
                     "inline_keyboard": [
-                        [{"text": "⚓ Enter Pirate Fleet", "web_app": {"url": GAME_URL}}]
+                        [{"text": "⚓ Enter Pirate Fleet", "url": BOT_URL}]
                     ]
                 },
             },
             timeout=10,
         )
+        return bool(response.json().get("ok"))
     except Exception:
-        pass
+        return False
+
+
+def complete_withdrawal(
+    db: Session, withdrawal_id: int, tx_hash: str, post_confirmation: bool = True
+) -> Withdrawal | None:
+    """Mark a withdrawal COMPLETED with its on-chain tx hash and post the
+    public payout proof to @PirateFleetPayments. Used by the owner's
+    manual completion script (TON Connect and manual OxaPay payouts) and
+    by the OxaPay payout callback. Duplicate-safe: an already COMPLETED
+    withdrawal is returned unchanged and never posts twice."""
+    withdrawal = db.execute(
+        select(Withdrawal).where(Withdrawal.id == withdrawal_id).with_for_update()
+    ).scalar_one_or_none()
+    if withdrawal is None or withdrawal.status == "COMPLETED":
+        return withdrawal
+    withdrawal.status = "COMPLETED"
+    withdrawal.tx_hash = tx_hash
+    withdrawal.completed_at = datetime.now(timezone.utc)
+
+    from src.models.entities import WalletTransaction
+
+    wallet_tx = db.execute(
+        select(WalletTransaction)
+        .where(
+            WalletTransaction.user_id == withdrawal.user_id,
+            WalletTransaction.tx_type == "withdraw",
+            WalletTransaction.network == withdrawal.network,
+            WalletTransaction.amount_usdt == withdrawal.amount_usdt,
+            WalletTransaction.status == "PENDING",
+        )
+        .order_by(WalletTransaction.id.asc())
+    ).scalars().first()
+    if wallet_tx is not None:
+        wallet_tx.status = "COMPLETED"
+        wallet_tx.tx_hash = tx_hash
+    db.commit()
+    if post_confirmation:
+        post_payout_confirmation(withdrawal)
+    return withdrawal
 
 
 def handle_payout_callback(db: Session, payload: dict) -> None:
@@ -167,11 +212,11 @@ def handle_payout_callback(db: Session, payload: dict) -> None:
         return  # unknown or duplicate callback: no-op
     status_value = str(payload.get("status", "")).strip().lower()
     if status_value == "confirmed":
-        withdrawal.status = "COMPLETED"
-        withdrawal.tx_hash = str(payload.get("tx_hash") or withdrawal.tx_hash or track_id)
-        withdrawal.completed_at = datetime.now(timezone.utc)
-        db.commit()
-        _post_payout_confirmation(db, withdrawal)
+        complete_withdrawal(
+            db,
+            withdrawal.id,
+            str(payload.get("tx_hash") or withdrawal.tx_hash or track_id),
+        )
     elif status_value in {"failed", "rejected", "canceled", "cancelled"}:
         # Leave PENDING for manual handling; alert the admin channel.
         db.rollback()
