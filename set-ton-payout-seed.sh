@@ -21,6 +21,7 @@ fi
 # Verify the seed really belongs to the payout wallet before saving.
 cd "$HOME/Pirate-Fleet/backend"
 MATCH=$(SEED_CHECK="$SEED" ./venv/bin/python - <<'PY'
+import asyncio
 import os
 
 from pytoniq import LiteBalancer, WalletV4R2, WalletV5R1
@@ -28,18 +29,28 @@ from pytoniq import LiteBalancer, WalletV4R2, WalletV5R1
 from src.services.tonconnect import normalize_ton_address
 
 words = os.environ["SEED_CHECK"].split()
-balancer = LiteBalancer.from_mainnet_config()
 target = normalize_ton_address("UQBC3D0mZTtKy0m5HYcwa11ORUCwU6CpgGn1TVWGHz6ukXYq")
-for cls in (WalletV4R2, WalletV5R1):
+
+
+async def check() -> str:
+    # pytoniq's from_mnemonic is a coroutine: it must be awaited, with
+    # the balancer started, or derivation silently fails.
+    balancer = LiteBalancer.from_mainnet_config()
+    await balancer.start_up()
     try:
-        wallet = cls.from_mnemonic(balancer, words)
-    except Exception:
-        continue
-    if normalize_ton_address(wallet.address.to_str()) == target:
-        print("MATCH")
-        break
-else:
-    print("NOMATCH")
+        for cls in (WalletV4R2, WalletV5R1):
+            try:
+                wallet = await cls.from_mnemonic(balancer, words)
+            except Exception:
+                continue
+            if normalize_ton_address(wallet.address.to_str()) == target:
+                return "MATCH"
+        return "NOMATCH"
+    finally:
+        await balancer.close_all()
+
+
+print(asyncio.run(check()))
 PY
 )
 if [ "$MATCH" != "MATCH" ]; then
