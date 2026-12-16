@@ -65,7 +65,6 @@ from src.services.economy import (
     MIN_DEPOSIT_FOR_WITHDRAW_USDT,
     MIN_NET_WITHDRAW_USDT,
     MIN_WITHDRAW_GOLD,
-    OWNER_TELEGRAM_ID,
     is_owner,
     REFERRAL_CLAIM_COMMISSION_RATE,
     REFERRAL_COMMISSION_WINDOW_DAYS,
@@ -639,7 +638,7 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         default=1,
     )
     owner = is_owner(user.telegram_id)
-    cooldown_sec = 0 if owner else _compute_withdraw_cooldown_seconds(db, user.id, now)
+    cooldown_sec = _compute_withdraw_cooldown_seconds(db, user.id, now)
     ad_cooldown_sec = _compute_ad_cooldown_seconds(user, now)
     free_tier = _is_free_tier_user(user_maps_list)
     requires_ad = (
@@ -832,11 +831,11 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         partner_transfer_min_gold=float(MIN_PARTNER_TRANSFER_GOLD),
         deposit_gold_per_usdt=DEPOSIT_GOLD_PER_USDT,
         withdraw_gold_per_usdt=WITHDRAW_GOLD_PER_USDT,
-        min_deposit_usdt=0.0 if owner else MIN_DEPOSIT_USDT,
+        min_deposit_usdt=MIN_DEPOSIT_USDT,
         is_owner=owner,
-        min_withdraw_gold=0 if owner else MIN_WITHDRAW_GOLD,
+        min_withdraw_gold=MIN_WITHDRAW_GOLD,
         total_deposited_usdt=round(float(_total_deposited_usdt(db, user.id)), 4),
-        min_deposit_for_withdraw_usdt=0.0 if owner else float(MIN_DEPOSIT_FOR_WITHDRAW_USDT),
+        min_deposit_for_withdraw_usdt=float(MIN_DEPOSIT_FOR_WITHDRAW_USDT),
         daily_withdraw_limit_usd=highest_limit_usd,
         withdraw_cooldown_remaining_seconds=cooldown_sec,
         total_claim_count=user.total_claim_count,
@@ -1745,7 +1744,7 @@ def deposit_usdt(
     - Credits 5% referral deposit commission to referrer's partner_balance.
     """
     now = now or _now_utc()
-    if not is_owner(telegram_id) and (gross_amount_usdt if gross_amount_usdt is not None else amount_usdt) < MIN_DEPOSIT_USDT - 0.001:
+    if (gross_amount_usdt if gross_amount_usdt is not None else amount_usdt) < MIN_DEPOSIT_USDT - 0.001:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Minimum deposit is $1.00 USDT",
@@ -1823,8 +1822,6 @@ def request_withdrawal(
     - TON Connect payouts (connected wallet, USDT-TON only) take no fee
       from the player; the owner covers the tiny network fee. Every
       other path keeps its network fee.
-    - The owner account is exempt from every minimum, gate, cooldown,
-      daily limit and fee above, on every network and path.
     """
     now = now or _now_utc()
     if via_ton_connect and network != "USDT-TON":
@@ -1853,9 +1850,8 @@ def request_withdrawal(
         )
     user = _lock_user(db, telegram_id)
 
-    owner = is_owner(telegram_id)
     total_deposited = _total_deposited_usdt(db, user.id)
-    if not owner and total_deposited < MIN_DEPOSIT_FOR_WITHDRAW_USDT:
+    if total_deposited < MIN_DEPOSIT_FOR_WITHDRAW_USDT:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
@@ -1870,14 +1866,14 @@ def request_withdrawal(
         )
 
     gold_dec = to_gold_decimal(amount_gold)
-    if not owner and gold_dec < Decimal(MIN_WITHDRAW_GOLD):
+    if gold_dec < Decimal(MIN_WITHDRAW_GOLD):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Minimum withdrawal is 50,000 Gold ($1.00 USDT)",
         )
 
     cooldown_remaining = _compute_withdraw_cooldown_seconds(db, user.id, now)
-    if not owner and cooldown_remaining > 0:
+    if cooldown_remaining > 0:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
@@ -1902,19 +1898,19 @@ def request_withdrawal(
     maps = db.execute(select(MapConfig).where(MapConfig.id.in_(unlocked_map_ids))).scalars().all()
     daily_limit_usd = max(m.daily_withdraw_limit_usd for m in maps)
 
-    # 6 decimals (USDT's own precision) so even a tiny owner withdrawal
-    # keeps a representable amount instead of rounding to zero.
+    # 6 decimals (USDT's own precision) so amounts keep a representable
+    # value instead of rounding to zero.
     usdt_amount = (gold_dec / Decimal(WITHDRAW_GOLD_PER_USDT)).quantize(Decimal("0.000001"))
     if usdt_amount <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Enter a valid Gold amount.",
         )
-    # The owner account pays no withdrawal fee on any network or path;
-    # TON Connect payouts are fee-free for every player.
+    # TON Connect payouts are fee-free for every player; every other
+    # path keeps its network fee.
     fee_usdt = (
         Decimal("0")
-        if (owner or via_ton_connect)
+        if via_ton_connect
         else WITHDRAWAL_NETWORK_FEES_USDT.get(network, Decimal("0"))
     )
     net_amount_usdt = usdt_amount - fee_usdt
@@ -1923,7 +1919,7 @@ def request_withdrawal(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Amount too small after network fee. Please withdraw a larger amount.",
         )
-    if not owner and net_amount_usdt < MIN_NET_WITHDRAW_USDT:
+    if net_amount_usdt < MIN_NET_WITHDRAW_USDT:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -1932,7 +1928,7 @@ def request_withdrawal(
                 f"at least ${MIN_NET_WITHDRAW_USDT} must remain."
             ),
         )
-    if not owner and usdt_amount > Decimal(daily_limit_usd):
+    if usdt_amount > Decimal(daily_limit_usd):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Exceeds your map-tier daily withdrawal limit of ${daily_limit_usd} USDT",
