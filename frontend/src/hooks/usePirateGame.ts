@@ -1422,20 +1422,15 @@ export function usePirateGame(initialStartParam?: string) {
         };
       }
 
-      // The owner can withdraw any amount, so keep fractional Gold for
-      // tiny amounts instead of rounding the cost to whole Gold.
-      const goldRequired = current.isOwner
-        ? Number((amountUsdt * WITHDRAW_GOLD_PER_USDT).toFixed(4))
-        : Math.round(amountUsdt * WITHDRAW_GOLD_PER_USDT);
+      const goldRequired = Math.round(amountUsdt * WITHDRAW_GOLD_PER_USDT);
       if (goldRequired <= 0) {
         return { ok: false, error: 'Enter a valid USDT amount' };
       }
-      if (!current.isOwner && goldRequired < MIN_WITHDRAW_GOLD) {
+      if (goldRequired < MIN_WITHDRAW_GOLD) {
         triggerHaptic('medium');
         return { ok: false, error: 'Minimum withdrawal is 50,000 GOLD ($1.00 USDT)' };
       }
       if (
-        !current.isOwner &&
         current.lastWithdrawAt &&
         clickNow - current.lastWithdrawAt < WITHDRAW_COOLDOWN_SECONDS * 1000
       ) {
@@ -1448,7 +1443,7 @@ export function usePirateGame(initialStartParam?: string) {
         ),
         1
       );
-      if (!current.isOwner && amountUsdt > limitUsd) {
+      if (amountUsdt > limitUsd) {
         triggerHaptic('medium');
         return { ok: false, error: `Exceeds daily map-tier limit of $${limitUsd} USDT` };
       }
