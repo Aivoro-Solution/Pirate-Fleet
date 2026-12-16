@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # phrase is set on the VM only (hidden-prompt script); empty = manual.
     ton_payout_address: str = "UQBC3D0mZTtKy0m5HYcwa11ORUCwU6CpgGn1TVWGHz6ukXYq"
     ton_payout_mnemonic: str = ""
+    # How the payout seed derives its key: "ton-native" (24-word TON
+    # phrase) or "bip39-slip10-44-607-0" / "bip39-slip10-44-607-0-0"
+    # (12-word BIP39 phrase). Set by the seed script after it verifies
+    # the derived address matches; empty = try every derivation.
+    ton_payout_derivation: str = ""
     ton_auto_payout_daily_cap_usdt: float = 50.0
 
     @property
