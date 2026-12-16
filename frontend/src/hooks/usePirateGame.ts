@@ -1395,12 +1395,17 @@ export function usePirateGame(initialStartParam?: string) {
     return amt;
   }, []);
 
+  const applyApiGameState = useCallback((apiState: ApiGameState) => {
+    setState((prev) => mapApiStateToGameState(apiState, prev));
+  }, []);
+
   const submitWalletTx = useCallback(
     async (
       type: 'deposit' | 'withdraw',
       network: WalletNetwork,
       amountUsdt: number,
-      address?: string
+      address?: string,
+      viaTonConnect = false
     ): Promise<{ ok: boolean; error?: string }> => {
       if (!Number.isFinite(amountUsdt) || amountUsdt <= 0) {
         return { ok: false, error: 'Enter a valid USDT amount' };
@@ -1450,7 +1455,8 @@ export function usePirateGame(initialStartParam?: string) {
           const apiState = await withdrawUsdtApi(
             network,
             (address || '').trim() || '0xPirateWallet',
-            goldRequired
+            goldRequired,
+            viaTonConnect
           );
           setState((prev) => mapApiStateToGameState(apiState, prev));
           triggerHaptic('success');
@@ -1525,5 +1531,6 @@ export function usePirateGame(initialStartParam?: string) {
     claimQuest,
     claimPartnerBonus,
     submitWalletTx,
+    applyApiGameState,
   };
 }
