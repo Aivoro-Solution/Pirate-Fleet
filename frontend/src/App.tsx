@@ -327,6 +327,7 @@ export function App() {
                 {activeTab === 'wallet' && (
                   <WalletTab
                     goldBalance={state.goldBalance}
+                    isOwner={state.isOwner}
                     totalDepositedUsdt={state.totalDepositedUsdt}
                     dailyWithdrawLimitUsd={dailyWithdrawLimitUsd}
                     withdrawCooldownSeconds={withdrawCooldownSeconds}
