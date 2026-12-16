@@ -236,6 +236,23 @@ class SupportTicket(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 
+class TonDepositIntent(Base):
+    """One TON Connect deposit attempt: the wallet and amount the player
+    promised to send. The backend credits Gold only when a matching,
+    fresh, never-credited USDT transfer lands in the owner's wallet."""
+
+    __tablename__ = "ton_deposit_intents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    sender_address: Mapped[str] = mapped_column(String(80), nullable=False)  # raw wc:HEX form
+    amount_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING", index=True)
+    tx_hash: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class DepositAddress(Base):
     """Per-user static OxaPay deposit address for one currency/network pair."""
 
