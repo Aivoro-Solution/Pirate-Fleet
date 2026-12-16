@@ -1,7 +1,14 @@
+import { Buffer } from 'buffer';
 import { Component, ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles/index.css';
+
+// TON libraries expect a Node-style Buffer global in the browser.
+const globalScope = globalThis as typeof globalThis & { Buffer?: typeof Buffer };
+if (!globalScope.Buffer) {
+  globalScope.Buffer = Buffer;
+}
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
