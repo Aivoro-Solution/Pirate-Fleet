@@ -17,6 +17,7 @@ from src.models.entities import (
     MapConfig,
     QuestClaim,
     SupportTicket,
+    TonDepositIntent,
     TreasuryLedger,
     User,
     UserMap,
@@ -1947,9 +1948,11 @@ def request_withdrawal(
         created_at=now,
     )
     db.add(withdrawal)
+    db.flush()
     db.add(
         WalletTransaction(
             user_id=user.id,
+            withdrawal_id=withdrawal.id,
             tx_type="withdraw",
             network=network,
             amount_usdt=usdt_amount,
@@ -2289,16 +2292,45 @@ def dev_reset_user(
 
 
 
+# Matches tonconnect.INTENT_VERIFY_GRACE_SECONDS: a deposit intent stays
+# verifiable (Pending) this long past its expiry before it counts Rejected.
+INTENT_VERIFY_GRACE_SECONDS = 10 * 60
+
+
+def _history_status(raw: str) -> str:
+    """Normalize stored statuses to Pending | Completed | Rejected."""
+    value = (raw or "").strip().upper()
+    if value in {"CONFIRMED", "COMPLETED", "PAID", "CREDITED"}:
+        return "Completed"
+    if value in {"REJECTED", "FAILED", "EXPIRED", "CANCELLED", "CANCELED"}:
+        return "Rejected"
+    return "Pending"
+
+
 def get_wallet_history(db: Session, telegram_id: int, limit: int = 20) -> WalletHistoryResponse:
-    """Own deposit + withdrawal history, latest first (auth user only)."""
+    """Own deposit + withdrawal history, latest first (auth user only).
+
+    Every entry carries a clear status: Pending, Completed or Rejected.
+    TON Connect deposit intents appear too: Pending while verification is
+    still possible, Completed once credited (shown through the credited
+    wallet transaction, never twice), Rejected once the session expired
+    without a matching transfer.
+    """
     user = db.execute(select(User).where(User.telegram_id == telegram_id)).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     limit = max(1, min(limit, 50))
+    now = _now_utc()
     deposits = db.execute(
         select(WalletTransaction)
         .where(WalletTransaction.user_id == user.id, WalletTransaction.tx_type == "deposit")
         .order_by(WalletTransaction.created_at.desc(), WalletTransaction.id.desc())
+        .limit(limit)
+    ).scalars().all()
+    intents = db.execute(
+        select(TonDepositIntent)
+        .where(TonDepositIntent.user_id == user.id)
+        .order_by(TonDepositIntent.created_at.desc(), TonDepositIntent.id.desc())
         .limit(limit)
     ).scalars().all()
     withdrawals = db.execute(
@@ -2314,20 +2346,68 @@ def get_wallet_history(db: Session, telegram_id: int, limit: int = 20) -> Wallet
             return cur, net
         return "USDT", label
 
-    return WalletHistoryResponse(
-        deposits=[
+    deposit_entries: list[DepositHistoryEntry] = [
+        DepositHistoryEntry(
+            id=t.id,
+            currency=split_network(t.network)[0],
+            network=split_network(t.network)[1],
+            amount_usd=float(t.amount_usdt),
+            gold_credited=float(t.amount_gold),
+            status=_history_status(t.status),
+            status_detail=(
+                "Gold credited to your balance."
+                if _history_status(t.status) == "Completed"
+                else None
+            ),
+            tx_hash=t.tx_hash,
+            created_at=t.created_at,
+        )
+        for t in deposits
+    ]
+    credited_hashes = {t.tx_hash for t in deposits if t.tx_hash}
+    expired_any = False
+    for intent in intents:
+        if intent.status == "CONFIRMED" and intent.tx_hash in credited_hashes:
+            continue  # already shown as the credited wallet transaction
+        intent_status = _history_status(intent.status)
+        detail: str | None = None
+        if intent_status == "Pending":
+            expires_at = ensure_utc(intent.expires_at)
+            if now > expires_at + timedelta(seconds=INTENT_VERIFY_GRACE_SECONDS):
+                intent.status = "EXPIRED"
+                expired_any = True
+                intent_status = "Rejected"
+                detail = "Deposit session expired before the transfer was confirmed."
+            else:
+                detail = "Waiting for on-chain confirmation."
+        elif intent_status == "Rejected":
+            detail = "Deposit session expired before the transfer was confirmed."
+        elif intent_status == "Completed":
+            detail = "Gold credited to your balance."
+        deposit_entries.append(
             DepositHistoryEntry(
-                id=t.id,
-                currency=split_network(t.network)[0],
-                network=split_network(t.network)[1],
-                amount_usd=float(t.amount_usdt),
-                gold_credited=float(t.amount_gold),
-                status="Credited" if t.status == "Confirmed" else t.status.title(),
-                tx_hash=t.tx_hash,
-                created_at=t.created_at,
+                id=-intent.id,
+                currency="USDT",
+                network="TON",
+                amount_usd=float(intent.amount_usdt),
+                gold_credited=(
+                    float(Decimal(intent.amount_usdt) * DEPOSIT_GOLD_PER_USDT)
+                    if intent_status == "Completed"
+                    else 0.0
+                ),
+                status=intent_status,
+                status_detail=detail,
+                tx_hash=intent.tx_hash,
+                created_at=intent.created_at,
             )
-            for t in deposits
-        ],
+        )
+    if expired_any:
+        db.commit()
+    deposit_entries.sort(key=lambda e: (ensure_utc(e.created_at), e.id), reverse=True)
+    deposit_entries = deposit_entries[:limit]
+
+    return WalletHistoryResponse(
+        deposits=deposit_entries,
         withdrawals=[
             WithdrawalHistoryEntry(
                 id=w.id,
@@ -2338,10 +2418,12 @@ def get_wallet_history(db: Session, telegram_id: int, limit: int = 20) -> Wallet
                     w.net_amount_usdt if w.net_amount_usdt is not None else w.amount_usdt
                 ),
                 gold_deducted=float(w.amount_gold),
-                status=w.status.title(),
+                status=_history_status(w.status),
+                reject_reason=w.reject_reason,
                 tx_hash=w.tx_hash,
                 created_at=w.created_at,
                 completed_at=w.completed_at,
+                rejected_at=w.rejected_at,
             )
             for w in withdrawals
         ],
