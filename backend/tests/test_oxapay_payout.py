@@ -57,6 +57,14 @@ def _sign(body: bytes, key: str) -> str:
 
 def test_payout_signature_and_callback(db_session, monkeypatch):
     monkeypatch.setattr(settings, "oxapay_payout_api_key", "test-payout-key")
+    # Never post to the real @PirateFleetPayments channel from a test:
+    # capture the confirmation instead of sending it.
+    posted = []
+    monkeypatch.setattr(
+        oxapay_payout,
+        "post_payout_confirmation",
+        lambda withdrawal: posted.append(withdrawal.id) or True,
+    )
     w = _withdrawal(db_session)
     payload = {
         "track_id": "999001",
@@ -77,11 +85,13 @@ def test_payout_signature_and_callback(db_session, monkeypatch):
     assert w.status == "COMPLETED"
     assert w.tx_hash == "0xabc123"
     assert w.completed_at is not None
+    assert posted == [w.id]  # exactly one (mocked) channel confirmation
 
-    # Duplicate callback is a no-op (no error, state unchanged).
+    # Duplicate callback is a no-op (no error, state unchanged, no repost).
     oxapay_payout.handle_payout_callback(db_session, payload)
     db_session.refresh(w)
     assert w.status == "COMPLETED"
+    assert posted == [w.id]
 
 
 def test_confirming_does_not_complete(db_session, monkeypatch):
