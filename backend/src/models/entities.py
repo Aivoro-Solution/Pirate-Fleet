@@ -145,6 +145,8 @@ class Withdrawal(Base):
     payout_track_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
 
 class WalletTransaction(Base):
@@ -154,6 +156,9 @@ class WalletTransaction(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    withdrawal_id: Mapped[int | None] = mapped_column(
+        ForeignKey("withdrawals.id"), nullable=True, index=True
+    )
     tx_type: Mapped[str] = mapped_column(String(16), nullable=False)
     network: Mapped[str] = mapped_column(String(24), nullable=False)
     amount_usdt: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
