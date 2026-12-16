@@ -15,9 +15,9 @@ WITHDRAWAL_NETWORK_FEES_USDT = {
 }
 MIN_NET_WITHDRAW_USDT = Decimal("0.50")
 
-# The game owner's Telegram account: deposit minimums and withdrawal
-# conditions (deposit gate, minimum, daily limit, cooldown) do not apply
-# to this account. Address validation and balance checks still do.
+# The game owner's Telegram account. This only identifies the admin
+# account; every deposit minimum, withdrawal gate, limit, cooldown and
+# fee applies to it exactly as to any other player.
 OWNER_TELEGRAM_ID = 7559134196
 
 
