@@ -1928,19 +1928,18 @@ def request_withdrawal(
         )
 
     user.gold_balance = Decimal(user.gold_balance) - gold_dec
-    db.add(
-        Withdrawal(
-            user_id=user.id,
-            amount_gold=gold_dec,
-            amount_usdt=usdt_amount,
-            fee_usdt=fee_usdt,
-            net_amount_usdt=net_amount_usdt,
-            network=network,
-            address=address.strip(),
-            status="PENDING",
-            created_at=now,
-        )
+    withdrawal = Withdrawal(
+        user_id=user.id,
+        amount_gold=gold_dec,
+        amount_usdt=usdt_amount,
+        fee_usdt=fee_usdt,
+        net_amount_usdt=net_amount_usdt,
+        network=network,
+        address=address.strip(),
+        status="PENDING",
+        created_at=now,
     )
+    db.add(withdrawal)
     db.add(
         WalletTransaction(
             user_id=user.id,
@@ -1953,7 +1952,21 @@ def request_withdrawal(
         )
     )
     db.commit()
+    auto_started = False
+    if via_ton_connect:
+        from src.services.ton_payout import start_auto_payout
+
+        auto_started = start_auto_payout(withdrawal.id)
     username = f"@{user.username}" if user.username else "(no username)"
+    if via_ton_connect and auto_started:
+        status_line = "Status: auto-payout in progress from the payout wallet"
+    elif via_ton_connect:
+        status_line = (
+            "Status: PENDING — send the full amount manually from your "
+            "TON wallet (auto-payout seed not set yet)"
+        )
+    else:
+        status_line = "Status: PENDING — send payout manually"
     _notify_admin(
         f"💸 New withdrawal request\n"
         f"From: {username} (id {user.telegram_id})\n"
@@ -1963,12 +1976,11 @@ def request_withdrawal(
         f"Network: {network}\n"
         f"Address: {address.strip()}\n"
         + (
-            "Via TON Connect — no fee taken from the player; "
-            "send the full amount from your TON wallet.\n"
+            "Via TON Connect — no fee taken from the player.\n"
             if via_ton_connect
             else ""
         )
-        + "Status: PENDING — send payout manually"
+        + status_line
     )
     return build_game_state(db, user, now)
 
