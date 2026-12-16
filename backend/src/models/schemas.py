@@ -37,6 +37,27 @@ class WithdrawRequest(BaseModel):
     network: Literal["USDT-BEP20", "USDT-TON", "USDT-Polygon"]
     address: str = Field(..., min_length=6, max_length=128)
     amount_gold: float = Field(..., ge=50_000, le=100_000_000, allow_inf_nan=False)
+    # TON Connect payout to the connected wallet: no network fee is taken
+    # from the player on this path (USDT-TON only).
+    via_ton_connect: bool = False
+
+
+class TonDepositIntentRequest(BaseModel):
+    sender_address: str = Field(..., min_length=6, max_length=128)
+    amount_usdt: float = Field(..., ge=1.0, le=10_000.0, allow_inf_nan=False)
+
+
+class TonDepositIntentResponse(BaseModel):
+    intent_id: int
+    owner_address: str
+    jetton_master: str
+    sender_jetton_wallet: str
+    amount_usdt: float
+    expires_at: datetime
+
+
+class TonDepositVerifyRequest(BaseModel):
+    intent_id: int = Field(..., ge=1)
 
 
 AD_PLACEMENTS = Literal[
