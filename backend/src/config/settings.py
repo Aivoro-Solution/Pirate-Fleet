@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # (12-word BIP39 phrase). Set by the seed script after it verifies
     # the derived address matches; empty = try every derivation.
     ton_payout_derivation: str = ""
-    ton_auto_payout_daily_cap_usdt: float = 50.0
+    ton_auto_payout_daily_cap_usdt: float = 5.0
 
     @property
     def cors_origin_list(self) -> list[str]:
