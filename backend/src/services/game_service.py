@@ -1823,6 +1823,8 @@ def request_withdrawal(
     - TON Connect payouts (connected wallet, USDT-TON only) take no fee
       from the player; the owner covers the tiny network fee. Every
       other path keeps its network fee.
+    - The owner account is exempt from every minimum, gate, cooldown,
+      daily limit and fee above, on every network and path.
     """
     now = now or _now_utc()
     if via_ton_connect and network != "USDT-TON":
@@ -1900,10 +1902,19 @@ def request_withdrawal(
     maps = db.execute(select(MapConfig).where(MapConfig.id.in_(unlocked_map_ids))).scalars().all()
     daily_limit_usd = max(m.daily_withdraw_limit_usd for m in maps)
 
-    usdt_amount = (gold_dec / Decimal(WITHDRAW_GOLD_PER_USDT)).quantize(Decimal("0.0001"))
+    # 6 decimals (USDT's own precision) so even a tiny owner withdrawal
+    # keeps a representable amount instead of rounding to zero.
+    usdt_amount = (gold_dec / Decimal(WITHDRAW_GOLD_PER_USDT)).quantize(Decimal("0.000001"))
+    if usdt_amount <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Enter a valid Gold amount.",
+        )
+    # The owner account pays no withdrawal fee on any network or path;
+    # TON Connect payouts are fee-free for every player.
     fee_usdt = (
         Decimal("0")
-        if via_ton_connect
+        if (owner or via_ton_connect)
         else WITHDRAWAL_NETWORK_FEES_USDT.get(network, Decimal("0"))
     )
     net_amount_usdt = usdt_amount - fee_usdt
