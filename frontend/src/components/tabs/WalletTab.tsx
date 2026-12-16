@@ -98,6 +98,28 @@ function formatHistoryDate(iso: string): string {
     ', ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
+/** Status badge for history cards: Pending (yellow), Completed/Paid
+ *  (green), Rejected (red). `completedLabel` is "Credited" for deposits
+ *  and "Paid" for withdrawals. */
+function StatusBadge({ status, completedLabel }: { status: string; completedLabel: string }) {
+  const normalized = status.trim().toLowerCase();
+  const style =
+    normalized === 'completed'
+      ? 'border-emerald-700/40 bg-emerald-500/20 text-emerald-900'
+      : normalized === 'rejected'
+        ? 'border-rose-700/40 bg-rose-500/20 text-rose-900'
+        : 'border-yellow-700/40 bg-yellow-400/25 text-yellow-950';
+  const label =
+    normalized === 'completed' ? completedLabel : normalized === 'rejected' ? 'Rejected' : 'Pending';
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${style}`}
+    >
+      {label}
+    </span>
+  );
+}
+
 const EXPLORERS: Record<string, string> = {
   BEP20: 'https://bscscan.com/tx/',
   Polygon: 'https://polygonscan.com/tx/',
@@ -513,7 +535,13 @@ useEffect(() => {
                 <p className="text-[9px] font-extrabold uppercase tracking-wider text-amber-900/70">
                   Pending
                 </p>
-                <p className="font-display text-base text-amber-950 tabular-nums">$0.00</p>
+                <p className="font-display text-base text-amber-950 tabular-nums">
+                  $
+                  {(history?.deposits
+                    .filter((d) => d.status === 'Pending')
+                    .reduce((sum, d) => sum + d.amount_usd, 0) ?? 0
+                  ).toFixed(2)}
+                </p>
               </div>
             </div>
 
@@ -542,23 +570,35 @@ useEffect(() => {
                   </p>
                 )}
                 {history?.deposits.map((d) => (
-                  <div key={d.id} className="flex items-center justify-between gap-2 rounded-xl border border-amber-800/25 bg-white/60 px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-[11px] font-extrabold text-amber-950">
-                        {d.currency} · {d.network}
-                      </p>
-                      <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
-                        {formatHistoryDate(d.created_at)} • {d.status}
-                      </p>
+                  <div key={d.id} className="rounded-xl border border-amber-800/25 bg-white/60 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-extrabold text-amber-950">
+                          {d.currency} · {d.network}
+                        </p>
+                        <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                          {formatHistoryDate(d.created_at)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <div className="text-right">
+                          <p className="font-display text-[13px] text-emerald-800 tabular-nums">
+                            +${d.amount_usd.toFixed(2)}
+                          </p>
+                          <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                            {d.status === 'Completed'
+                              ? `+${Math.floor(d.gold_credited).toLocaleString()} G`
+                              : d.status === 'Rejected'
+                                ? 'No Gold credited'
+                                : 'Gold not credited yet'}
+                          </p>
+                        </div>
+                        <StatusBadge status={d.status} completedLabel="Credited" />
+                      </div>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <p className="font-display text-[13px] text-emerald-800 tabular-nums">
-                        +${d.amount_usd.toFixed(2)}
-                      </p>
-                      <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
-                        +{Math.floor(d.gold_credited).toLocaleString()} G
-                      </p>
-                    </div>
+                    {d.status_detail && (
+                      <p className="mt-1 text-[10px] font-bold text-amber-900/75">{d.status_detail}</p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -740,18 +780,29 @@ useEffect(() => {
                           USDT · {w.network}
                         </p>
                         <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
-                          {formatHistoryDate(w.created_at)} • {w.status}
+                          {formatHistoryDate(w.created_at)}
                         </p>
                       </div>
-                      <div className="shrink-0 text-right">
-                        <p className="font-display text-[13px] text-amber-950 tabular-nums">
-                          -${w.amount_usd.toFixed(2)}
-                        </p>
-                        <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
-                          Fee ${w.fee_usd.toFixed(2)} • Received ${w.net_received_usd.toFixed(2)}
-                        </p>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <div className="text-right">
+                          <p className="font-display text-[13px] text-amber-950 tabular-nums">
+                            -${w.amount_usd.toFixed(2)}
+                          </p>
+                          <p className="text-[10px] font-bold text-amber-900/70 tabular-nums">
+                            {w.status === 'Rejected'
+                              ? `${Math.floor(w.gold_deducted).toLocaleString()} G returned`
+                              : `Fee $${w.fee_usd.toFixed(2)} • Received $${w.net_received_usd.toFixed(2)}`}
+                          </p>
+                        </div>
+                        <StatusBadge status={w.status} completedLabel="Paid" />
                       </div>
                     </div>
+                    {w.status === 'Rejected' && (
+                      <p className="mt-1 text-[10px] font-bold text-rose-900/85">
+                        Withdrawal rejected — your Gold was returned to your balance.
+                        {w.reject_reason ? ` Reason: ${w.reject_reason}` : ''}
+                      </p>
+                    )}
                     {w.status === 'Completed' && w.tx_hash && EXPLORERS[w.network] && (
                       <a
                         href={`${EXPLORERS[w.network]}${w.tx_hash}`}
