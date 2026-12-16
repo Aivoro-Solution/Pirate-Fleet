@@ -1,5 +1,5 @@
 import sys
-from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config.database import Base
-from src.models.entities import User
+from src.models.entities import User, Withdrawal
 from src.services import game_service
 from src.services.economy import OWNER_TELEGRAM_ID
 from src.utils.seed import seed_maps
@@ -39,14 +39,16 @@ def _give_gold(db, telegram_id, gold):
     db.commit()
 
 
-def test_owner_state_flag_and_zeroed_gates(db_session):
+def test_owner_state_flag_but_standard_gates(db_session):
     state = game_service.init_or_get_user(
         db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner"
     )
+    # The flag still identifies the admin account...
     assert state.is_owner is True
-    assert state.min_deposit_usdt == 0
-    assert state.min_withdraw_gold == 0
-    assert state.min_deposit_for_withdraw_usdt == 0
+    # ...but every gate value matches a regular player's.
+    assert state.min_deposit_usdt == 1.0
+    assert state.min_withdraw_gold == 50_000
+    assert state.min_deposit_for_withdraw_usdt == 10
     assert state.withdraw_cooldown_remaining_seconds == 0
 
     other = game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
@@ -56,12 +58,14 @@ def test_owner_state_flag_and_zeroed_gates(db_session):
     assert other.min_deposit_for_withdraw_usdt == 10
 
 
-def test_owner_small_deposit_credits_but_player_rejected(db_session):
+def test_owner_small_deposit_rejected_like_player(db_session):
     game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
-    state = game_service.deposit_usdt(
-        db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-TON", amount_usdt=0.25
-    )
-    assert state.gold_balance == 2500
+    with pytest.raises(HTTPException) as exc:
+        game_service.deposit_usdt(
+            db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-TON", amount_usdt=0.25
+        )
+    assert exc.value.status_code == 400
+    assert "Minimum deposit" in str(exc.value.detail)
 
     game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
     with pytest.raises(HTTPException) as exc:
@@ -71,81 +75,111 @@ def test_owner_small_deposit_credits_but_player_rejected(db_session):
     assert exc.value.status_code == 400
 
 
-def test_owner_withdraws_without_deposit_gate_minimum_or_cooldown(db_session):
+def test_owner_withdrawal_gates_apply(db_session):
     game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
-    _give_gold(db_session, OWNER_TELEGRAM_ID, 200_000)
+    _give_gold(db_session, OWNER_TELEGRAM_ID, 500_000)
 
-    # No deposits at all, below the 50,000 Gold minimum, via TON Connect.
-    state = game_service.request_withdrawal(
-        db_session,
-        telegram_id=OWNER_TELEGRAM_ID,
-        network="USDT-TON",
-        address=TON_ADDR,
-        amount_gold=10_000,
-        via_ton_connect=True,
-    )
-    assert state.transactions[0].tx_type == "withdraw"
-
-    # Immediately again: no 24h cooldown, and above the $1 Small Harbor
-    # daily limit.
-    state = game_service.request_withdrawal(
-        db_session,
-        telegram_id=OWNER_TELEGRAM_ID,
-        network="USDT-TON",
-        address=TON_ADDR,
-        amount_gold=100_000,
-        via_ton_connect=True,
-    )
-    assert state.gold_balance == 90_000
-
-
-def test_owner_tiny_withdrawal_fee_free_on_every_network(db_session):
-    from decimal import Decimal
-
-    from src.models.entities import Withdrawal
-
-    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
-    _give_gold(db_session, OWNER_TELEGRAM_ID, 10_000)
-
-    # 50 Gold = $0.001: far below every minimum, and below the old
-    # $0.25/$0.20 network fees, on each payout network without TON Connect.
-    cases = [
-        ("USDT-BEP20", BEP20_ADDR),
-        ("USDT-Polygon", BEP20_ADDR),
-        ("USDT-TON", TON_ADDR),
-    ]
-    for network, address in cases:
+    # $10 deposit gate applies to the owner too.
+    with pytest.raises(HTTPException) as exc:
         game_service.request_withdrawal(
             db_session,
             telegram_id=OWNER_TELEGRAM_ID,
-            network=network,
-            address=address,
-            amount_gold=50,
+            network="USDT-TON",
+            address=TON_ADDR,
+            amount_gold=50_000,
+            via_ton_connect=True,
         )
-    rows = db_session.query(Withdrawal).order_by(Withdrawal.id).all()
-    assert [r.network for r in rows] == [c[0] for c in cases]
-    for row in rows:
-        assert Decimal(row.fee_usdt) == 0
-        assert Decimal(row.net_amount_usdt) == Decimal(row.amount_usdt) == Decimal("0.001")
+    assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
 
-    # Even 1 Gold ($0.00002) goes through at full precision.
+    game_service.deposit_usdt(
+        db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-TON", amount_usdt=10
+    )
+    # 50,000 Gold minimum applies.
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=OWNER_TELEGRAM_ID,
+            network="USDT-TON",
+            address=TON_ADDR,
+            amount_gold=10_000,
+            via_ton_connect=True,
+        )
+    assert "Minimum withdrawal" in str(exc.value.detail)
+
+    # Daily harbor limit ($1 on Small Harbor) applies.
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=OWNER_TELEGRAM_ID,
+            network="USDT-TON",
+            address=TON_ADDR,
+            amount_gold=100_000,
+            via_ton_connect=True,
+        )
+    assert "daily withdrawal limit" in str(exc.value.detail)
+
+    # A valid withdrawal works, then the 24h cooldown applies.
     game_service.request_withdrawal(
         db_session,
         telegram_id=OWNER_TELEGRAM_ID,
         network="USDT-TON",
         address=TON_ADDR,
-        amount_gold=1,
+        amount_gold=50_000,
+        via_ton_connect=True,
     )
-    last = db_session.query(Withdrawal).order_by(Withdrawal.id.desc()).first()
-    assert Decimal(last.amount_usdt) == Decimal("0.00002")
-    assert Decimal(last.net_amount_usdt) == Decimal("0.00002")
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=OWNER_TELEGRAM_ID,
+            network="USDT-TON",
+            address=TON_ADDR,
+            amount_gold=50_000,
+            via_ton_connect=True,
+        )
+    assert exc.value.detail["code"] == "WITHDRAW_COOLDOWN"
+
+
+def test_owner_pays_network_fee_except_ton_connect(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
+    game_service.deposit_usdt(
+        db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-BEP20", amount_usdt=10
+    )
+
+    # Plain BEP20 path: the owner pays the same $0.25 fee as a player.
+    game_service.request_withdrawal(
+        db_session,
+        telegram_id=OWNER_TELEGRAM_ID,
+        network="USDT-BEP20",
+        address=BEP20_ADDR,
+        amount_gold=50_000,
+    )
+    row = db_session.query(Withdrawal).one()
+    assert Decimal(row.fee_usdt) == Decimal("0.25")
+    assert Decimal(row.net_amount_usdt) == Decimal("0.75")
+
+
+def test_owner_ton_connect_withdrawal_still_fee_free(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
+    game_service.deposit_usdt(
+        db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-TON", amount_usdt=10
+    )
+
+    # Connected-wallet TON payouts are fee-free for every player,
+    # including the owner.
+    game_service.request_withdrawal(
+        db_session,
+        telegram_id=OWNER_TELEGRAM_ID,
+        network="USDT-TON",
+        address=TON_ADDR,
+        amount_gold=50_000,
+        via_ton_connect=True,
+    )
+    row = db_session.query(Withdrawal).one()
+    assert Decimal(row.fee_usdt) == 0
+    assert Decimal(row.net_amount_usdt) == Decimal("1")
 
 
 def test_player_fee_and_net_minimum_still_apply(db_session):
-    from decimal import Decimal
-
-    from src.models.entities import Withdrawal
-
     game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
     _give_gold(db_session, 424242, 500_000)
     game_service.deposit_usdt(
@@ -167,7 +201,10 @@ def test_player_fee_and_net_minimum_still_apply(db_session):
 
 def test_owner_still_needs_balance_and_valid_address(db_session):
     game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
-    _give_gold(db_session, OWNER_TELEGRAM_ID, 5_000)
+    game_service.deposit_usdt(
+        db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-TON", amount_usdt=10
+    )
+    _give_gold(db_session, OWNER_TELEGRAM_ID, 40_000)
 
     with pytest.raises(HTTPException) as exc:
         game_service.request_withdrawal(
@@ -175,7 +212,7 @@ def test_owner_still_needs_balance_and_valid_address(db_session):
             telegram_id=OWNER_TELEGRAM_ID,
             network="USDT-TON",
             address=TON_ADDR,
-            amount_gold=10_000,
+            amount_gold=50_000,
             via_ton_connect=True,
         )
     assert "Insufficient" in str(exc.value.detail)
@@ -186,7 +223,7 @@ def test_owner_still_needs_balance_and_valid_address(db_session):
             telegram_id=OWNER_TELEGRAM_ID,
             network="USDT-BEP20",
             address="not-an-address",
-            amount_gold=5_000,
+            amount_gold=50_000,
         )
     assert "Invalid BEP20 address" in str(exc.value.detail)
 
