@@ -197,9 +197,11 @@ def _real_wallet_classes():
     return ton_payout._load_pytoniq()[1]
 
 
-def test_bip39_slip10_known_vector():
+def test_bip39_slip10_known_vector(monkeypatch):
     from pytoniq_core.crypto.keys import private_key_to_public_key
 
+    # The VM .env sets TON_PAYOUT_DERIVATION, which filters candidates.
+    monkeypatch.setattr(settings, "ton_payout_derivation", "")
     candidates = dict(ton_payout.derive_candidate_keys(TEST_12_WORDS))
     assert (
         private_key_to_public_key(
@@ -270,69 +272,83 @@ def test_configured_derivation_filters_candidates(monkeypatch):
     assert [name for name, _ in candidates] == [ton_payout.DERIVATION_BIP39_SLIP10]
 
 
-def test_send_async_deploys_uninitialized_wallet(monkeypatch):
-    import asyncio
+def test_fetch_seqno_uninitialized_wallet(monkeypatch):
+    monkeypatch.setattr(
+        ton_payout, "_toncenter_get", lambda path, params: {"status": "uninit"}
+    )
+    assert ton_payout._fetch_seqno() == (0, True)
 
+
+def test_fetch_seqno_active_wallet(monkeypatch):
+    monkeypatch.setattr(
+        ton_payout, "_toncenter_get", lambda path, params: {"status": "active"}
+    )
+    monkeypatch.setattr(
+        ton_payout,
+        "_toncenter_post",
+        lambda path, payload: {
+            "exit_code": 0,
+            "stack": [{"type": "num", "value": "0x5"}],
+        },
+    )
+    assert ton_payout._fetch_seqno() == (5, False)
+
+
+def test_send_via_toncenter_posts_boc(monkeypatch):
     sent = {}
-
-    class FakeAddress:
-        def to_str(self):
-            return settings.ton_payout_address
-
-    class FakeWallet:
-        address = FakeAddress()
-        is_uninitialized = True
-        state_init = "STATE_INIT"
-        private_key = b"k"
-        wallet_id = 42
-
-        async def get_seqno(self):
-            raise RuntimeError("account not active")
-
-        def create_wallet_internal_message(self, destination, value, body):
-            return ("msg", destination, value)
-
-        def raw_create_transfer_msg(self, private_key, seqno, wallet_id, messages):
-            sent["seqno"] = seqno
-            return "BODY"
-
-        async def send_external(self, state_init=None, body=None):
-            sent["state_init"] = state_init
-            sent["body"] = body
-
-    class FakeCls:
-        VERSION = "v4r2"
-
-        @classmethod
-        def offline_address(cls, public_key):
-            return settings.ton_payout_address
-
-        @classmethod
-        async def from_private_key(cls, balancer, secret_key, version="v4r2"):
-            return FakeWallet()
-
-    class FakeBalancer:
-        @classmethod
-        def from_mainnet_config(cls):
-            return cls()
-
-        async def start_up(self):
-            pass
-
-        async def close_all(self):
-            pass
-
+    monkeypatch.setattr(ton_payout, "_fetch_seqno", lambda: (0, True))
     monkeypatch.setattr(
-        ton_payout, "_load_pytoniq", lambda: (FakeBalancer, (FakeCls,))
+        ton_payout,
+        "_build_payout_boc",
+        lambda d, a, q, seqno, uninit: f"BOC-{seqno}-{uninit}",
+    )
+
+    def fake_post(path, payload):
+        sent["path"] = path
+        sent["payload"] = payload
+        return {"message_hash": "abc"}
+
+    monkeypatch.setattr(ton_payout, "_toncenter_post", fake_post)
+    ton_payout._send_via_toncenter(DEST, 2_000_000, 7)
+    assert sent == {"path": "/message", "payload": {"boc": "BOC-0-True"}}
+
+
+def test_build_payout_boc_deploys_uninitialized_wallet(monkeypatch):
+    import base64
+
+    from pytoniq_core import Cell
+
+    monkeypatch.setattr(settings, "ton_payout_address", TEST_12_ADDRESS)
+    monkeypatch.setattr(settings, "ton_payout_derivation", "")
+    monkeypatch.setattr(
+        settings, "ton_payout_mnemonic", " ".join(TEST_12_WORDS)
     )
     monkeypatch.setattr(
-        ton_payout, "fetch_payout_jetton_wallet", lambda: "EQjettonwallet"
+        ton_payout, "fetch_payout_jetton_wallet", lambda: TEST_12_ADDRESS
     )
+    boc_uninit = ton_payout._build_payout_boc(DEST, 2_000_000, 7, 0, True)
+    boc_active = ton_payout._build_payout_boc(DEST, 2_000_000, 7, 3, False)
+    cell_uninit = Cell.one_from_boc(base64.b64decode(boc_uninit))
+    cell_active = Cell.one_from_boc(base64.b64decode(boc_active))
+    # The uninitialized variant carries a state_init ref (deploy on
+    # first payout); the active variant does not.
+    assert len(cell_uninit.refs) > len(cell_active.refs)
+
+
+def test_toncenter_rejection_surfaces_detail(monkeypatch):
+    class FakeResponse:
+        status_code = 400
+
+        def json(self):
+            return {"error": "invalid boc: cannot deserialize"}
+
     monkeypatch.setattr(
-        ton_payout, "_jetton_transfer_body", lambda d, a, q: "JETTON_BODY"
+        ton_payout.httpx, "post", lambda *a, **k: FakeResponse()
     )
-    asyncio.run(ton_payout._send_async(DEST, 2_000_000, 7))
-    assert sent == {"seqno": 0, "state_init": "STATE_INIT", "body": "BODY"}
+    with pytest.raises(ton_payout.PayoutError) as excinfo:
+        ton_payout._toncenter_post("/message", {"boc": "x"})
+    assert "cannot deserialize" in str(excinfo.value)
+    assert excinfo.value.ambiguous is False
 
 
 def test_reconcile_completes_claimed_payout(db_session, monkeypatch):
