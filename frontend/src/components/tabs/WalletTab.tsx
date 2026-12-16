@@ -58,6 +58,7 @@ const DEPOSIT_OPTIONS: DepositOption[] = [
 ];
 
 interface WalletTabProps {
+  isOwner?: boolean;
   goldBalance: number;
   totalDepositedUsdt: number;
   dailyWithdrawLimitUsd: number;
@@ -107,6 +108,7 @@ const EXPLORERS: Record<string, string> = {
 };
 
 export function WalletTab({
+  isOwner = false,
   goldBalance,
   totalDepositedUsdt,
   dailyWithdrawLimitUsd,
@@ -203,8 +205,11 @@ useEffect(() => {
   const netReceiveUsd = Math.max(parsedAmount - networkFeeUsd, 0);
   const isCooldownActive = withdrawCooldownSeconds > 0;
   const latestTreasury = treasuryLedger[0];
+  const effectiveDailyLimitUsd = isOwner
+    ? goldBalance / WITHDRAW_GOLD_PER_USDT
+    : dailyWithdrawLimitUsd;
   const maxWithdrawUsd = Math.floor(
-    Math.min(dailyWithdrawLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
+    Math.min(effectiveDailyLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
   );
 
   const handleSubmit = async () => {
@@ -213,12 +218,12 @@ useEffect(() => {
       window.setTimeout(() => setFeedback(null), 2400);
       return;
     }
-    if (mode === 'deposit' && parsedAmount < MIN_DEPOSIT_USDT) {
+    if (!isOwner && mode === 'deposit' && parsedAmount < MIN_DEPOSIT_USDT) {
       setFeedback({ text: 'Minimum deposit is $1.00 USDT', isError: true });
       window.setTimeout(() => setFeedback(null), 2400);
       return;
     }
-    if (mode === 'withdraw' && totalDepositedUsdt < MIN_DEPOSIT_FOR_WITHDRAW_USDT) {
+    if (!isOwner && mode === 'withdraw' && totalDepositedUsdt < MIN_DEPOSIT_FOR_WITHDRAW_USDT) {
       setShowDepositPopup(true);
       return;
     }
@@ -280,7 +285,7 @@ useEffect(() => {
               Daily Limit
             </p>
             <p className="font-display text-sm text-amber-100 tabular-nums">
-              ${dailyWithdrawLimitUsd} USDT
+              {isOwner ? 'No limit' : `$${dailyWithdrawLimitUsd} USDT`}
             </p>
           </div>
         </div>
@@ -335,6 +340,7 @@ useEffect(() => {
               }
             >
               <TonWalletSection
+                isOwner={isOwner}
                 variant="deposit"
                 onGameStateUpdate={onGameStateUpdate}
                 onWalletChange={handleTonWalletChange}
@@ -464,7 +470,7 @@ useEffect(() => {
                   <p className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1.5 text-[10px] font-bold leading-snug text-amber-900">
                     <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-amber-700" />
                     <span>
-                      Send at least{' '}
+                      {isOwner ? 'Send any amount' : 'Send at least'}{' '}
                       <b>
                         {(() => {
                           const minUsd =
@@ -597,6 +603,7 @@ useEffect(() => {
                   }
                 >
                   <TonWalletSection
+                    isOwner={isOwner}
                     variant="withdraw"
                     onGameStateUpdate={onGameStateUpdate}
                     onWalletChange={handleTonWalletChange}
@@ -647,9 +654,9 @@ useEffect(() => {
               <div className="mt-1 flex items-stretch gap-2">
                 <input
                   type="number"
-                  min="1"
-                  step="1"
-                  max={dailyWithdrawLimitUsd}
+                  min={isOwner ? '0' : '1'}
+                  step={isOwner ? 'any' : '1'}
+                  max={isOwner ? undefined : dailyWithdrawLimitUsd}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="min-h-[44px] w-full rounded-xl border border-amber-800/35 bg-white/85 px-3 text-base font-extrabold text-amber-950 outline-none focus:border-amber-600 tabular-nums"
@@ -657,7 +664,7 @@ useEffect(() => {
                 />
                 <button
                   type="button"
-                  disabled={maxWithdrawUsd < 1}
+                  disabled={maxWithdrawUsd <= 0}
                   onClick={() => setAmount(String(maxWithdrawUsd))}
                   className="min-h-[44px] shrink-0 rounded-xl border-2 border-amber-700/50 bg-amber-300/70 px-3.5 font-display text-xs text-amber-950 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
@@ -674,7 +681,7 @@ useEffect(() => {
             <ul className="space-y-1 rounded-xl border border-amber-800/25 bg-white/55 px-3 py-2 text-[10px] font-bold text-amber-900/85 tabular-nums">
               <li className="flex items-center justify-between">
                 <span>Minimum withdrawal</span>
-                <span>$1 ({WITHDRAW_GOLD_PER_USDT.toLocaleString()} G)</span>
+                <span>{isOwner ? 'None' : `$1 (${WITHDRAW_GOLD_PER_USDT.toLocaleString()} G)`}</span>
               </li>
               <li className="flex items-center justify-between">
                 <span>Network fee</span>
@@ -686,7 +693,7 @@ useEffect(() => {
               </li>
               <li className="flex items-center justify-between">
                 <span>Daily limit</span>
-                <span>${dailyWithdrawLimitUsd} USDT</span>
+                <span>{isOwner ? 'No limit' : `$${dailyWithdrawLimitUsd} USDT`}</span>
               </li>
               <li className="flex items-center justify-between">
                 <span>Withdrawable now</span>
