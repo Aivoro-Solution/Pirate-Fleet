@@ -58,7 +58,6 @@ const DEPOSIT_OPTIONS: DepositOption[] = [
 ];
 
 interface WalletTabProps {
-  isOwner?: boolean;
   goldBalance: number;
   totalDepositedUsdt: number;
   dailyWithdrawLimitUsd: number;
@@ -108,7 +107,6 @@ const EXPLORERS: Record<string, string> = {
 };
 
 export function WalletTab({
-  isOwner = false,
   goldBalance,
   totalDepositedUsdt,
   dailyWithdrawLimitUsd,
@@ -199,26 +197,17 @@ useEffect(() => {
 
   const usdtEstimate = (goldBalance / WITHDRAW_GOLD_PER_USDT).toFixed(2);
   const parsedAmount = Number(amount) || 0;
-  const withdrawGoldCost = isOwner
-    ? Number((parsedAmount * WITHDRAW_GOLD_PER_USDT).toFixed(4))
-    : Math.round(parsedAmount * WITHDRAW_GOLD_PER_USDT);
+  const withdrawGoldCost = Math.round(parsedAmount * WITHDRAW_GOLD_PER_USDT);
   const viaTonConnect = network === 'USDT-TON' && useTonWallet && !!tonWalletAddress;
-  // The owner account pays no withdrawal fee on any network or path.
-  const networkFeeUsd = isOwner || viaTonConnect ? 0 : network === 'USDT-Polygon' ? 0.2 : 0.25;
+  // Connected-wallet TON payouts are fee-free; other paths keep their fee.
+  const networkFeeUsd = viaTonConnect ? 0 : network === 'USDT-Polygon' ? 0.2 : 0.25;
   const netReceiveUsd = Math.max(parsedAmount - networkFeeUsd, 0);
-  // Owner amounts can be far below a cent; keep them readable.
-  const fmtUsd = (v: number) =>
-    v > 0 && v < 0.01 ? `$${v.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}` : `$${v.toFixed(2)}`;
-  const isCooldownActive = !isOwner && withdrawCooldownSeconds > 0;
+  const fmtUsd = (v: number) => `$${v.toFixed(2)}`;
+  const isCooldownActive = withdrawCooldownSeconds > 0;
   const latestTreasury = treasuryLedger[0];
-  const effectiveDailyLimitUsd = isOwner
-    ? goldBalance / WITHDRAW_GOLD_PER_USDT
-    : dailyWithdrawLimitUsd;
-  const maxWithdrawUsd = isOwner
-    ? Math.floor(goldBalance / WITHDRAW_GOLD_PER_USDT * 10000) / 10000
-    : Math.floor(
-        Math.min(effectiveDailyLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
-      );
+  const maxWithdrawUsd = Math.floor(
+    Math.min(dailyWithdrawLimitUsd, goldBalance / WITHDRAW_GOLD_PER_USDT)
+  );
 
   const handleSubmit = async () => {
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -226,12 +215,12 @@ useEffect(() => {
       window.setTimeout(() => setFeedback(null), 2400);
       return;
     }
-    if (!isOwner && mode === 'deposit' && parsedAmount < MIN_DEPOSIT_USDT) {
+    if (mode === 'deposit' && parsedAmount < MIN_DEPOSIT_USDT) {
       setFeedback({ text: 'Minimum deposit is $1.00 USDT', isError: true });
       window.setTimeout(() => setFeedback(null), 2400);
       return;
     }
-    if (!isOwner && mode === 'withdraw' && totalDepositedUsdt < MIN_DEPOSIT_FOR_WITHDRAW_USDT) {
+    if (mode === 'withdraw' && totalDepositedUsdt < MIN_DEPOSIT_FOR_WITHDRAW_USDT) {
       setShowDepositPopup(true);
       return;
     }
@@ -293,7 +282,7 @@ useEffect(() => {
               Daily Limit
             </p>
             <p className="font-display text-sm text-amber-100 tabular-nums">
-              {isOwner ? 'No limit' : `$${dailyWithdrawLimitUsd} USDT`}
+              {`$${dailyWithdrawLimitUsd} USDT`}
             </p>
           </div>
         </div>
@@ -348,7 +337,6 @@ useEffect(() => {
               }
             >
               <TonWalletSection
-                isOwner={isOwner}
                 variant="deposit"
                 onGameStateUpdate={onGameStateUpdate}
                 onWalletChange={handleTonWalletChange}
@@ -478,31 +466,25 @@ useEffect(() => {
                   <p className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1.5 text-[10px] font-bold leading-snug text-amber-900">
                     <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-amber-700" />
                     <span>
-                      {isOwner ? (
-                        <>Send any amount of {depositOption.label}</>
-                      ) : (
-                        <>
-                          Send at least{' '}
-                          <b>
-                            {(() => {
-                              const minUsd =
-                                depositOption.currency === 'USDT' && depositOption.network === 'TRC20'
-                                  ? 5
-                                  : 1;
-                              const priceKey =
-                                depositOption.currency === 'TON' ? 'GRAM' : depositOption.currency;
-                              const price = prices[priceKey];
-                              if (depositOption.currency === 'USDT') {
-                                return `${minUsd} USDT (~$${minUsd})`;
-                              }
-                              if (price && price > 0) {
-                                return `${formatMinCoinAmount(minUsd, price)} ${depositOption.label} (~$${minUsd})`;
-                              }
-                              return `$${minUsd} worth of ${depositOption.label}`;
-                            })()}
-                          </b>
-                        </>
-                      )}{' '}
+                      Send at least{' '}
+                      <b>
+                        {(() => {
+                          const minUsd =
+                            depositOption.currency === 'USDT' && depositOption.network === 'TRC20'
+                              ? 5
+                              : 1;
+                          const priceKey =
+                            depositOption.currency === 'TON' ? 'GRAM' : depositOption.currency;
+                          const price = prices[priceKey];
+                          if (depositOption.currency === 'USDT') {
+                            return `${minUsd} USDT (~$${minUsd})`;
+                          }
+                          if (price && price > 0) {
+                            return `${formatMinCoinAmount(minUsd, price)} ${depositOption.label} (~$${minUsd})`;
+                          }
+                          return `$${minUsd} worth of ${depositOption.label}`;
+                        })()}
+                      </b>{' '}
                       on the{' '}
                       <b>{depositOption.network}</b> network only. Sending on the wrong
                       network will lose your funds.
@@ -617,8 +599,7 @@ useEffect(() => {
                   }
                 >
                   <TonWalletSection
-                    isOwner={isOwner}
-                    variant="withdraw"
+                        variant="withdraw"
                     onGameStateUpdate={onGameStateUpdate}
                     onWalletChange={handleTonWalletChange}
                   />
@@ -668,9 +649,9 @@ useEffect(() => {
               <div className="mt-1 flex items-stretch gap-2">
                 <input
                   type="number"
-                  min={isOwner ? '0' : '1'}
-                  step={isOwner ? 'any' : '1'}
-                  max={isOwner ? undefined : dailyWithdrawLimitUsd}
+                  min="1"
+                  step="1"
+                  max={dailyWithdrawLimitUsd}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="min-h-[44px] w-full rounded-xl border border-amber-800/35 bg-white/85 px-3 text-base font-extrabold text-amber-950 outline-none focus:border-amber-600 tabular-nums"
@@ -695,7 +676,7 @@ useEffect(() => {
             <ul className="space-y-1 rounded-xl border border-amber-800/25 bg-white/55 px-3 py-2 text-[10px] font-bold text-amber-900/85 tabular-nums">
               <li className="flex items-center justify-between">
                 <span>Minimum withdrawal</span>
-                <span>{isOwner ? 'None' : `$1 (${WITHDRAW_GOLD_PER_USDT.toLocaleString()} G)`}</span>
+                <span>{`$1 (${WITHDRAW_GOLD_PER_USDT.toLocaleString()} G)`}</span>
               </li>
               <li className="flex items-center justify-between">
                 <span>Network fee</span>
@@ -707,7 +688,7 @@ useEffect(() => {
               </li>
               <li className="flex items-center justify-between">
                 <span>Daily limit</span>
-                <span>{isOwner ? 'No limit' : `$${dailyWithdrawLimitUsd} USDT`}</span>
+                <span>{`$${dailyWithdrawLimitUsd} USDT`}</span>
               </li>
               <li className="flex items-center justify-between">
                 <span>Withdrawable now</span>
