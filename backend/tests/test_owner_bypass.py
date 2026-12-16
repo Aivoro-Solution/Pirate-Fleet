@@ -1,0 +1,184 @@
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.config.database import Base
+from src.models.entities import User
+from src.services import game_service
+from src.services.economy import OWNER_TELEGRAM_ID
+from src.utils.seed import seed_maps
+
+BEP20_ADDR = "0x" + "2" * 40
+TON_ADDR = "UQAzlLbQPqQl2SMDfQN2zOiuTu3bSxtz5ggD9WfyF0pIU298"
+
+
+@pytest.fixture()
+def db_session(monkeypatch):
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    session = Session()
+    seed_maps(session)
+    monkeypatch.setattr(game_service, "_notify_admin", lambda text: None)
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def _give_gold(db, telegram_id, gold):
+    user = db.query(User).filter(User.telegram_id == telegram_id).one()
+    user.gold_balance = gold
+    db.commit()
+
+
+def test_owner_state_flag_and_zeroed_gates(db_session):
+    state = game_service.init_or_get_user(
+        db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner"
+    )
+    assert state.is_owner is True
+    assert state.min_deposit_usdt == 0
+    assert state.min_withdraw_gold == 0
+    assert state.min_deposit_for_withdraw_usdt == 0
+    assert state.withdraw_cooldown_remaining_seconds == 0
+
+    other = game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
+    assert other.is_owner is False
+    assert other.min_deposit_usdt == 1.0
+    assert other.min_withdraw_gold == 50_000
+    assert other.min_deposit_for_withdraw_usdt == 10
+
+
+def test_owner_small_deposit_credits_but_player_rejected(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
+    state = game_service.deposit_usdt(
+        db_session, telegram_id=OWNER_TELEGRAM_ID, network="USDT-TON", amount_usdt=0.25
+    )
+    assert state.gold_balance == 2500
+
+    game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
+    with pytest.raises(HTTPException) as exc:
+        game_service.deposit_usdt(
+            db_session, telegram_id=424242, network="USDT-TON", amount_usdt=0.25
+        )
+    assert exc.value.status_code == 400
+
+
+def test_owner_withdraws_without_deposit_gate_minimum_or_cooldown(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
+    _give_gold(db_session, OWNER_TELEGRAM_ID, 200_000)
+
+    # No deposits at all, below the 50,000 Gold minimum, via TON Connect.
+    state = game_service.request_withdrawal(
+        db_session,
+        telegram_id=OWNER_TELEGRAM_ID,
+        network="USDT-TON",
+        address=TON_ADDR,
+        amount_gold=10_000,
+        via_ton_connect=True,
+    )
+    assert state.transactions[0].tx_type == "withdraw"
+
+    # Immediately again: no 24h cooldown, and above the $1 Small Harbor
+    # daily limit.
+    state = game_service.request_withdrawal(
+        db_session,
+        telegram_id=OWNER_TELEGRAM_ID,
+        network="USDT-TON",
+        address=TON_ADDR,
+        amount_gold=100_000,
+        via_ton_connect=True,
+    )
+    assert state.gold_balance == 90_000
+
+
+def test_owner_still_needs_balance_and_valid_address(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=OWNER_TELEGRAM_ID, username="owner")
+    _give_gold(db_session, OWNER_TELEGRAM_ID, 5_000)
+
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=OWNER_TELEGRAM_ID,
+            network="USDT-TON",
+            address=TON_ADDR,
+            amount_gold=10_000,
+            via_ton_connect=True,
+        )
+    assert "Insufficient" in str(exc.value.detail)
+
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=OWNER_TELEGRAM_ID,
+            network="USDT-BEP20",
+            address="not-an-address",
+            amount_gold=5_000,
+        )
+    assert "Invalid BEP20 address" in str(exc.value.detail)
+
+
+def test_player_gates_still_apply(db_session):
+    game_service.init_or_get_user(db_session, telegram_id=424242, username="player")
+    _give_gold(db_session, 424242, 500_000)
+
+    # $10 deposit gate.
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=424242,
+            network="USDT-BEP20",
+            address=BEP20_ADDR,
+            amount_gold=50_000,
+        )
+    assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
+
+    game_service.deposit_usdt(
+        db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=10
+    )
+    # 50,000 Gold minimum.
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=424242,
+            network="USDT-BEP20",
+            address=BEP20_ADDR,
+            amount_gold=10_000,
+        )
+    assert "Minimum withdrawal" in str(exc.value.detail)
+
+    # Daily harbor limit ($1 on Small Harbor).
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=424242,
+            network="USDT-BEP20",
+            address=BEP20_ADDR,
+            amount_gold=100_000,
+        )
+    assert "daily withdrawal limit" in str(exc.value.detail)
+
+    # First withdrawal works, second hits the 24h cooldown.
+    game_service.request_withdrawal(
+        db_session,
+        telegram_id=424242,
+        network="USDT-BEP20",
+        address=BEP20_ADDR,
+        amount_gold=50_000,
+    )
+    with pytest.raises(HTTPException) as exc:
+        game_service.request_withdrawal(
+            db_session,
+            telegram_id=424242,
+            network="USDT-BEP20",
+            address=BEP20_ADDR,
+            amount_gold=50_000,
+        )
+    assert exc.value.detail["code"] == "WITHDRAW_COOLDOWN"
