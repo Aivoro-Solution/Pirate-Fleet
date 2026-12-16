@@ -36,7 +36,7 @@ class DepositAddressResponse(BaseModel):
 class WithdrawRequest(BaseModel):
     network: Literal["USDT-BEP20", "USDT-TON", "USDT-Polygon"]
     address: str = Field(..., min_length=6, max_length=128)
-    # Minimum is enforced in the service (the owner account is exempt).
+    # Minimum is enforced in the service.
     amount_gold: float = Field(..., gt=0, le=100_000_000, allow_inf_nan=False)
     # TON Connect payout to the connected wallet: no network fee is taken
     # from the player on this path (USDT-TON only).
@@ -45,7 +45,7 @@ class WithdrawRequest(BaseModel):
 
 class TonDepositIntentRequest(BaseModel):
     sender_address: str = Field(..., min_length=6, max_length=128)
-    # Minimum is enforced in the service (the owner account is exempt).
+    # Minimum is enforced in the service.
     amount_usdt: float = Field(..., gt=0, le=10_000.0, allow_inf_nan=False)
 
 
