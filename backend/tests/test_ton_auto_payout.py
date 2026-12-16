@@ -188,7 +188,52 @@ def test_match_transfer_requires_query_id_and_source():
     )
 
 
-def test_select_wallet_awaits_async_from_mnemonic(monkeypatch):
+TEST_12_WORDS = ("abandon " * 11 + "about").split()
+# V4R2 address of TEST_12_WORDS under BIP39 + SLIP-0010 m/44'/607'/0'.
+TEST_12_ADDRESS = "UQAzWZa6nM5mJev91wGc7VCSfBoIsYRqKJpV78N8Add9-RKY"
+
+
+def _real_wallet_classes():
+    return ton_payout._load_pytoniq()[1]
+
+
+def test_bip39_slip10_known_vector():
+    from pytoniq_core.crypto.keys import private_key_to_public_key
+
+    candidates = dict(ton_payout.derive_candidate_keys(TEST_12_WORDS))
+    assert (
+        private_key_to_public_key(
+            candidates[ton_payout.DERIVATION_BIP39_SLIP10]
+        ).hex()
+        == "7952e94118f34607c75e23258dd9220d66ccac5a3ee074125c25068e8107bfbf"
+    )
+    assert (
+        private_key_to_public_key(
+            candidates[ton_payout.DERIVATION_BIP39_SLIP10_00]
+        ).hex()
+        == "bb274b806799c95172bbfb9a06038eb133c02ac70d0e3361aed6a5bac2c91d54"
+    )
+
+
+def test_match_accepts_12_word_bip39(monkeypatch):
+    monkeypatch.setattr(settings, "ton_payout_address", TEST_12_ADDRESS)
+    monkeypatch.setattr(settings, "ton_payout_derivation", "")
+    derivation, wallet_cls, _key = ton_payout.match_payout_derivation(
+        TEST_12_WORDS, _real_wallet_classes()
+    )
+    assert derivation == ton_payout.DERIVATION_BIP39_SLIP10
+    assert wallet_cls.__name__ == "WalletV4R2"
+
+
+def test_match_rejects_wrong_seed(monkeypatch):
+    monkeypatch.setattr(settings, "ton_payout_address", TEST_12_ADDRESS)
+    monkeypatch.setattr(settings, "ton_payout_derivation", "")
+    wrong = "legal winner thank year wave sausage worth useful legal winner thank yellow".split()
+    with pytest.raises(ton_payout.PayoutError):
+        ton_payout.match_payout_derivation(wrong, _real_wallet_classes())
+
+
+def test_select_wallet_builds_live_wallet(monkeypatch):
     import asyncio
 
     class FakeAddress:
@@ -199,12 +244,30 @@ def test_select_wallet_awaits_async_from_mnemonic(monkeypatch):
         address = FakeAddress()
 
     class FakeCls:
+        VERSION = "v4r2"
+
         @classmethod
-        async def from_mnemonic(cls, balancer, words):
+        def offline_address(cls, public_key):
+            return settings.ton_payout_address
+
+        @classmethod
+        async def from_private_key(cls, balancer, secret_key, version="v4r2"):
             return FakeWallet()
 
-    wallet = asyncio.run(ton_payout._select_wallet(None, ["w"] * 24, (FakeCls,)))
+    monkeypatch.setattr(settings, "ton_payout_derivation", "")
+    wallet, derivation = asyncio.run(
+        ton_payout.select_payout_wallet(None, TEST_12_WORDS, (FakeCls,))
+    )
     assert isinstance(wallet, FakeWallet)
+    assert derivation == ton_payout.DERIVATION_TON_NATIVE
+
+
+def test_configured_derivation_filters_candidates(monkeypatch):
+    monkeypatch.setattr(
+        settings, "ton_payout_derivation", ton_payout.DERIVATION_BIP39_SLIP10
+    )
+    candidates = ton_payout.derive_candidate_keys(TEST_12_WORDS)
+    assert [name for name, _ in candidates] == [ton_payout.DERIVATION_BIP39_SLIP10]
 
 
 def test_send_async_deploys_uninitialized_wallet(monkeypatch):
@@ -238,8 +301,14 @@ def test_send_async_deploys_uninitialized_wallet(monkeypatch):
             sent["body"] = body
 
     class FakeCls:
+        VERSION = "v4r2"
+
         @classmethod
-        async def from_mnemonic(cls, balancer, words):
+        def offline_address(cls, public_key):
+            return settings.ton_payout_address
+
+        @classmethod
+        async def from_private_key(cls, balancer, secret_key, version="v4r2"):
             return FakeWallet()
 
     class FakeBalancer:
@@ -254,7 +323,7 @@ def test_send_async_deploys_uninitialized_wallet(monkeypatch):
             pass
 
     monkeypatch.setattr(
-        ton_payout, "_load_pytoniq", lambda: (FakeBalancer, FakeCls, FakeCls)
+        ton_payout, "_load_pytoniq", lambda: (FakeBalancer, (FakeCls,))
     )
     monkeypatch.setattr(
         ton_payout, "fetch_payout_jetton_wallet", lambda: "EQjettonwallet"
