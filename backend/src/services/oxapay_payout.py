@@ -159,28 +159,28 @@ def post_payout_confirmation(withdrawal: Withdrawal) -> bool:
         return False
 
 
-def complete_withdrawal(
-    db: Session, withdrawal_id: int, tx_hash: str, post_confirmation: bool = True
-) -> Withdrawal | None:
-    """Mark a withdrawal COMPLETED with its on-chain tx hash and post the
-    public payout proof to @PirateFleetPayments. Used by the owner's
-    manual completion script (TON Connect and manual OxaPay payouts) and
-    by the OxaPay payout callback. Duplicate-safe: an already COMPLETED
-    withdrawal is returned unchanged and never posts twice."""
-    withdrawal = db.execute(
-        select(Withdrawal).where(Withdrawal.id == withdrawal_id).with_for_update()
-    ).scalar_one_or_none()
-    if withdrawal is None or withdrawal.status == "COMPLETED":
-        return withdrawal
-    withdrawal.status = "COMPLETED"
-    withdrawal.tx_hash = tx_hash
-    withdrawal.completed_at = datetime.now(timezone.utc)
+def _matching_wallet_tx(db: Session, withdrawal: Withdrawal):
+    """The PENDING wallet-transaction row for this withdrawal.
 
+    New rows link by withdrawal_id; legacy rows fall back to matching
+    user + network + amount, oldest first.
+    """
     from src.models.entities import WalletTransaction
 
     wallet_tx = db.execute(
         select(WalletTransaction)
         .where(
+            WalletTransaction.withdrawal_id == withdrawal.id,
+            WalletTransaction.status == "PENDING",
+        )
+        .order_by(WalletTransaction.id.asc())
+    ).scalars().first()
+    if wallet_tx is not None:
+        return wallet_tx
+    return db.execute(
+        select(WalletTransaction)
+        .where(
+            WalletTransaction.withdrawal_id.is_(None),
             WalletTransaction.user_id == withdrawal.user_id,
             WalletTransaction.tx_type == "withdraw",
             WalletTransaction.network == withdrawal.network,
@@ -189,12 +189,114 @@ def complete_withdrawal(
         )
         .order_by(WalletTransaction.id.asc())
     ).scalars().first()
+
+
+def complete_withdrawal(
+    db: Session, withdrawal_id: int, tx_hash: str, post_confirmation: bool = True
+) -> Withdrawal | None:
+    """Mark a withdrawal COMPLETED with its on-chain tx hash and post the
+    public payout proof to @PirateFleetPayments. Used by the owner's
+    manual completion script (TON Connect and manual OxaPay payouts) and
+    by the OxaPay payout callback. Duplicate-safe: only a PENDING
+    withdrawal completes; COMPLETED and REJECTED ones are returned
+    unchanged and never post twice."""
+    withdrawal = db.execute(
+        select(Withdrawal).where(Withdrawal.id == withdrawal_id).with_for_update()
+    ).scalar_one_or_none()
+    if withdrawal is None or withdrawal.status != "PENDING":
+        return withdrawal
+    withdrawal.status = "COMPLETED"
+    withdrawal.tx_hash = tx_hash
+    withdrawal.completed_at = datetime.now(timezone.utc)
+
+    wallet_tx = _matching_wallet_tx(db, withdrawal)
     if wallet_tx is not None:
         wallet_tx.status = "COMPLETED"
         wallet_tx.tx_hash = tx_hash
     db.commit()
     if post_confirmation:
         post_payout_confirmation(withdrawal)
+    return withdrawal
+
+
+def notify_user_withdrawal_rejected(telegram_id: int, withdrawal: Withdrawal) -> bool:
+    """English bot message to the player: rejected, Gold returned."""
+    if not settings.telegram_bot_token:
+        return False
+    network_label = withdrawal.network.replace("USDT-", "")
+    gold = format_coins(withdrawal.amount_gold)
+    text = (
+        "❌ Withdrawal rejected\n\n"
+        f"Your withdrawal of ${withdrawal.amount_usdt} USDT ({network_label}) "
+        "was rejected.\n"
+        f"{gold} Gold has been returned to your balance."
+    )
+    if withdrawal.reject_reason:
+        text += f"\n\nReason: {withdrawal.reject_reason}"
+    text += "\n\nOpen Pirate Fleet to see it in your Withdrawal History."
+    try:
+        response = httpx.post(
+            f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
+            json={"chat_id": telegram_id, "text": text},
+            timeout=10,
+        )
+        return bool(response.json().get("ok"))
+    except Exception:
+        return False
+
+
+def reject_withdrawal(
+    db: Session,
+    withdrawal_id: int,
+    reason: str | None = None,
+    notify: bool = True,
+) -> Withdrawal | None:
+    """Reject a PENDING withdrawal: refund the deducted Gold, mark the
+    withdrawal and its wallet transaction REJECTED, and tell the player.
+
+    Only the owner's manual reject (VM script) calls this — a failed
+    auto-payout stays PENDING and never rejects by itself. Raises
+    ValueError when the withdrawal is already COMPLETED, or when a
+    payout may already be in flight (auto-payout claim or an OxaPay
+    payout track id), because refunding then could pay the player twice.
+    An already REJECTED withdrawal is returned unchanged (no double
+    refund)."""
+    from src.models.entities import User
+
+    withdrawal = db.execute(
+        select(Withdrawal).where(Withdrawal.id == withdrawal_id).with_for_update()
+    ).scalar_one_or_none()
+    if withdrawal is None:
+        return None
+    if withdrawal.status == "REJECTED":
+        return withdrawal
+    if withdrawal.status == "COMPLETED":
+        raise ValueError(
+            f"Withdrawal #{withdrawal.id} is already COMPLETED "
+            f"(tx: {withdrawal.tx_hash}). It cannot be rejected."
+        )
+    if withdrawal.payout_track_id:
+        raise ValueError(
+            f"Withdrawal #{withdrawal.id} has a payout in flight "
+            f"(track: {withdrawal.payout_track_id}). Check the payout "
+            "wallet on chain first: complete it if the money was sent, "
+            "and only reject once you are sure nothing was paid."
+        )
+    user = db.execute(
+        select(User).where(User.id == withdrawal.user_id).with_for_update()
+    ).scalar_one_or_none()
+    if user is None:
+        raise ValueError(f"Withdrawal #{withdrawal.id} has no user record.")
+    withdrawal.status = "REJECTED"
+    withdrawal.rejected_at = datetime.now(timezone.utc)
+    withdrawal.reject_reason = (reason or "").strip()[:256] or None
+    user.gold_balance = Decimal(user.gold_balance) + Decimal(withdrawal.amount_gold)
+    wallet_tx = _matching_wallet_tx(db, withdrawal)
+    if wallet_tx is not None:
+        wallet_tx.status = "REJECTED"
+    db.commit()
+    if notify:
+        notify_user_withdrawal_rejected(user.telegram_id, withdrawal)
     return withdrawal
 
 
