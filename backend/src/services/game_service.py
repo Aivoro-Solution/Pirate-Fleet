@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.config.settings import settings
 from src.models.entities import (
+    IST_TZ,
     AdSession,
     AdView,
     CrewContract,
@@ -485,7 +486,8 @@ def _now_utc() -> datetime:
 
 
 def _reset_daily_counters_if_needed(user: User, now: datetime) -> None:
-    today = ensure_utc(now).date()
+    # Daily counters refresh at midnight IST, not UTC.
+    today = ensure_utc(now).astimezone(IST_TZ).date()
     if user.daily_claim_date != today:
         user.daily_claim_date = today
         user.daily_claim_count = 0
@@ -498,6 +500,10 @@ def _reset_daily_counters_if_needed(user: User, now: datetime) -> None:
         user.daily_free_crew_ad_count = 0
         user.daily_hold_fill_ad_count = 0
         user.daily_extra_treasure_ad_count = 0
+        # Instant Hold Fill refreshes daily: yesterday's partial progress
+        # and cooldown do not carry into the new day.
+        user.hold_fill_progress = 0
+        user.hold_fill_last_ad_at = None
 
 
 def _lock_user(db: Session, telegram_id: int) -> User:
