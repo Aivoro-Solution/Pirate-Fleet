@@ -209,8 +209,8 @@ def test_hold_fill_10_second_cooldown_and_progress_kept(db_session):
     assert state.daily_hold_fill_ad_count == 0
 
 
-def test_hold_fill_refreshes_at_ist_midnight(db_session):
-    # T0 is 2026-12-14 15:30 IST. Use the fill and leave partial progress.
+def test_hold_fill_refreshes_at_utc_midnight(db_session):
+    # T0 is 2026-12-14 10:00 UTC. Use the fill and leave partial progress.
     game_service.init_or_get_user(db_session, telegram_id=909, username="refresh", now=T0)
     res = _watch(db_session, 909, "hold_fill", map_id=1, now=T0)
     assert res.hold_fill_progress == 1
@@ -218,22 +218,22 @@ def test_hold_fill_refreshes_at_ist_midnight(db_session):
     user.daily_hold_fill_ad_count = 1
     user.hold_fill_progress = 4
     db_session.commit()
-    # 2026-12-14 18:29 UTC = 23:59 IST: still the same IST day, no refresh.
+    # 2026-12-14 23:59 UTC: still the same UTC day, no refresh.
     state = game_service.build_game_state(
-        db_session, user, datetime(2026, 12, 14, 18, 29, tzinfo=timezone.utc)
+        db_session, user, datetime(2026, 12, 14, 23, 59, tzinfo=timezone.utc)
     )
     assert state.hold_fill_progress == 4
     assert state.daily_hold_fill_ad_count == 1
-    # 2026-12-14 18:31 UTC = 2026-12-15 00:01 IST: daily refresh.
+    # 2026-12-15 00:01 UTC: daily refresh.
     state = game_service.build_game_state(
-        db_session, user, datetime(2026, 12, 14, 18, 31, tzinfo=timezone.utc)
+        db_session, user, datetime(2026, 12, 15, 0, 1, tzinfo=timezone.utc)
     )
     assert state.hold_fill_progress == 0
     assert state.daily_hold_fill_ad_count == 0
     # And the fill can be earned again on the new day.
     res = _watch(
         db_session, 909, "hold_fill", map_id=1,
-        now=datetime(2026, 12, 14, 18, 32, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 15, 0, 2, tzinfo=timezone.utc),
     )
     assert res.hold_fill_progress == 1
 
