@@ -310,7 +310,7 @@ export function QuestsTab({
               />
             </span>
             <span className="mt-0.5 text-[9px] font-bold text-amber-800/80">
-              Refreshes daily at midnight (IST)
+              Refreshes daily at midnight (UTC)
             </span>
           </button>
         </div>
