@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from src.config.settings import settings
 from src.models.entities import (
-    IST_TZ,
     AdSession,
     AdView,
     CrewContract,
@@ -486,8 +485,8 @@ def _now_utc() -> datetime:
 
 
 def _reset_daily_counters_if_needed(user: User, now: datetime) -> None:
-    # Daily counters refresh at midnight IST, not UTC.
-    today = ensure_utc(now).astimezone(IST_TZ).date()
+    # Daily counters refresh at midnight UTC.
+    today = ensure_utc(now).date()
     if user.daily_claim_date != today:
         user.daily_claim_date = today
         user.daily_claim_count = 0
