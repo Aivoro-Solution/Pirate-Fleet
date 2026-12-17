@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
@@ -24,12 +24,7 @@ def utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
 
-# Daily counters refresh at midnight IST (Asia/Kolkata has no DST).
-IST_TZ = timezone(timedelta(hours=5, minutes=30))
-
-
-def ist_today() -> date:
-    return datetime.now(IST_TZ).date()
+# Daily counters refresh at midnight UTC.
 
 
 class MapConfig(Base):
@@ -68,16 +63,16 @@ class User(Base):
     signup_ip: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     total_claim_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_claim_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    daily_claim_date: Mapped[date] = mapped_column(Date, nullable=False, default=ist_today)
+    daily_claim_date: Mapped[date] = mapped_column(Date, nullable=False, default=utc_today)
     daily_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    daily_ad_date: Mapped[date] = mapped_column(Date, nullable=False, default=ist_today)
+    daily_ad_date: Mapped[date] = mapped_column(Date, nullable=False, default=utc_today)
     daily_treasure_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_boost_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_bonus_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_free_crew_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     daily_hold_fill_ad_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Instant Hold Fill progress toward HOLD_FILL_ADS_REQUIRED ads; refreshes
-    # daily at midnight IST (progress and the once-a-day fill both reset).
+    # daily at midnight UTC (progress and the once-a-day fill both reset).
     hold_fill_progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hold_fill_last_ad_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
