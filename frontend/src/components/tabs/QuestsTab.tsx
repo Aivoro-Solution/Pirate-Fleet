@@ -309,6 +309,9 @@ export function QuestsTab({
                 style={{ width: `${Math.round((holdFillProgress / HOLD_FILL_ADS_REQUIRED) * 100)}%` }}
               />
             </span>
+            <span className="mt-0.5 text-[9px] font-bold text-amber-800/80">
+              Refreshes daily at midnight (IST)
+            </span>
           </button>
         </div>
 
