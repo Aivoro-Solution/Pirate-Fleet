@@ -3,15 +3,16 @@ import { ReactNode } from 'react';
 
 /** Shared navy/gold UI pieces for the redesigned Pirate Fleet screens. */
 
+/**
+ * HUD balance format: whole Gold with en-US thousands separators, no decimals,
+ * so the full value always fits the top pills. Exact decimals live in Wallet.
+ */
 export function fmtGold(val: number): string {
-  return val.toLocaleString(undefined, {
-    minimumFractionDigits: val >= 1000 ? 0 : 2,
-    maximumFractionDigits: val >= 1000 ? 0 : 2,
-  });
+  return Math.floor(val).toLocaleString('en-US');
 }
 
 export function fmtInt(val: number): string {
-  return Math.floor(val).toLocaleString();
+  return Math.floor(val).toLocaleString('en-US');
 }
 
 export function CoinDisc({ className = 'h-5 w-5' }: { className?: string }) {
@@ -121,7 +122,7 @@ export function RewardChip({
       {kind === 'upgrade_gold' ? <GemDisc className="h-4 w-4" /> : <CoinDisc className="h-4 w-4" />}
       <span className="flex flex-col leading-none">
         <span className="font-display text-[13px] text-white tabular-nums">
-          {amount.toLocaleString()}
+          {amount.toLocaleString('en-US')}
         </span>
         <span className="text-[8px] font-extrabold uppercase tracking-wide text-sky-200/80">
           {kind === 'crew' ? 'Free Crew' : kind === 'gold' ? 'Gold' : 'Upgrade Gold'}
