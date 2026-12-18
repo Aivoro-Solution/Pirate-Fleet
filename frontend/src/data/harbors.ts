@@ -187,6 +187,38 @@ export const HARBORS: HarborConfig[] = [
   },
 ];
 
+export interface ApiHarborConfigLike {
+  id: number;
+  name?: string;
+  unlock_cost?: number;
+  max_crew?: number;
+  loot_per_pirate_per_day?: number;
+  base_pirate_cost?: number;
+  daily_withdraw_limit_usd?: number;
+}
+
+/**
+ * The backend is the source of truth for harbor names and prices. The static
+ * HARBORS values above are only a pre-load fallback (they mirror the backend
+ * seed); every API state sync overwrites them with backend-provided data.
+ */
+export function applyApiHarborData(maps: ApiHarborConfigLike[]): void {
+  for (const m of maps) {
+    const h = HARBORS.find((x) => x.id === m.id);
+    if (!h) continue;
+    if (m.name) h.name = m.name.toUpperCase();
+    if (typeof m.unlock_cost === 'number') h.unlockCost = m.unlock_cost;
+    if (typeof m.max_crew === 'number') h.maxCrew = m.max_crew;
+    if (typeof m.loot_per_pirate_per_day === 'number') {
+      h.lootPerPiratePerDay = m.loot_per_pirate_per_day;
+    }
+    if (typeof m.base_pirate_cost === 'number') h.basePirateCost = m.base_pirate_cost;
+    if (typeof m.daily_withdraw_limit_usd === 'number') {
+      h.dailyWithdrawLimitUsd = m.daily_withdraw_limit_usd;
+    }
+  }
+}
+
 export const INITIAL_QUESTS: QuestItem[] = [
   {
     id: 'q1',
