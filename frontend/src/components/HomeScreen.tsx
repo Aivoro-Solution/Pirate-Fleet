@@ -1,4 +1,5 @@
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useState } from 'react';
 import {
   ArrowUpFromLine,
   ChevronLeft,
@@ -14,6 +15,7 @@ import { HarborConfig } from '../types/game';
 import { formatCooldownHMS } from '../utils/economy';
 import { TranslationBundle } from '../utils/i18n';
 import { ClaimBootyButton } from './ClaimBootyButton';
+import { HireCrewModal } from './HireCrewModal';
 import { CoinDisc, fmtInt, ProgressBar } from './ui';
 
 interface HomeScreenProps {
@@ -34,11 +36,24 @@ interface HomeScreenProps {
   /** True when the Daily Bonus ad (+2,000 Upgrade Gold) is still unused today. */
   dailyBonusAdReady: boolean;
   hireCrewCost: number;
+  bulkHireCosts: {
+    1: number;
+    10: number;
+    50: number;
+    max: { quantity: number; cost: number };
+  };
+  totalSpendableGold: number;
+  goldBalance: number;
+  upgradeGoldBalance: number;
+  nextContractExpiresAt: number | null;
+  nowMs: number;
   holdUpgradeCost: number | null;
   holdLevel: number;
   t: TranslationBundle;
   onSwitchHarbor: (direction: -1 | 1) => void;
   onOpenHarbors: () => void;
+  onOpenHarborsUpgrade: () => void;
+  onHireCrew: (quantity: 1 | 10 | 50 | 'max') => void;
   onClaimStreak: () => void;
   onWatchDailyBonus: () => void;
   onClaim: () => { claimed: number; mainGold: number; upgradeGold: number; adRequired: boolean };
@@ -61,11 +76,19 @@ export function HomeScreen({
   streakBonus,
   dailyBonusAdReady,
   hireCrewCost,
+  bulkHireCosts,
+  totalSpendableGold,
+  goldBalance,
+  upgradeGoldBalance,
+  nextContractExpiresAt,
+  nowMs,
   holdUpgradeCost,
   holdLevel,
   t,
   onSwitchHarbor,
   onOpenHarbors,
+  onOpenHarborsUpgrade,
+  onHireCrew,
   onClaimStreak,
   onWatchDailyBonus,
   onClaim,
@@ -73,6 +96,7 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const showStreakBanner = streakBonus !== null;
   const showBonusBanner = !showStreakBanner && dailyBonusAdReady;
+  const [showHireCrew, setShowHireCrew] = useState(false);
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-2.5 pb-2 pt-2">
@@ -172,7 +196,8 @@ export function HomeScreen({
         <div className="pointer-events-auto mt-2 flex justify-end">
           <button
             type="button"
-            onClick={onOpenHarbors}
+            onClick={() => setShowHireCrew(true)}
+            aria-label="Hire crew"
             className="pf-panel rounded-2xl px-3 py-2 text-left active:scale-95 transition-transform cursor-pointer"
           >
             <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-sky-100">
@@ -245,7 +270,7 @@ export function HomeScreen({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={onOpenHarbors}
+            onClick={() => setShowHireCrew(true)}
             className="btn-navy flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 active:scale-95 transition-transform cursor-pointer"
           >
             <Users className="h-5 w-5 text-sky-300" />
@@ -258,7 +283,7 @@ export function HomeScreen({
           </button>
           <button
             type="button"
-            onClick={onOpenHarbors}
+            onClick={onOpenHarborsUpgrade}
             className="btn-navy flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 active:scale-95 transition-transform cursor-pointer"
           >
             <ArrowUpFromLine className="h-5 w-5 text-amber-300" />
@@ -275,6 +300,31 @@ export function HomeScreen({
           </button>
         </div>
       </div>
+
+      {/* Hire Crew panel — opens immediately so hiring is never buried */}
+      <AnimatePresence>
+        {showHireCrew && (
+          <div className="pointer-events-auto">
+            <HireCrewModal
+              harbor={harbor}
+              isUnlocked={isUnlocked}
+              crewCount={crewCount}
+              bulkHireCosts={bulkHireCosts}
+              totalSpendableGold={totalSpendableGold}
+              goldBalance={goldBalance}
+              upgradeGoldBalance={upgradeGoldBalance}
+              nextContractExpiresAt={nextContractExpiresAt}
+              nowMs={nowMs}
+              onHireCrew={onHireCrew}
+              onOpenHarbors={() => {
+                setShowHireCrew(false);
+                onOpenHarbors();
+              }}
+              onClose={() => setShowHireCrew(false)}
+            />
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
