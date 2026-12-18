@@ -225,7 +225,7 @@ export function CaptainHubModal({
                 <div className="pf-inset rounded-2xl p-2.5 text-white">
                   <p className="text-[10px] font-extrabold uppercase text-sky-200/75">Main Gold</p>
                   <p className="font-display text-sm tabular-nums">
-                    {goldBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} G
+                    {goldBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })} G
                   </p>
                 </div>
                 <div className="pf-inset rounded-2xl p-2.5 text-white">
@@ -233,7 +233,7 @@ export function CaptainHubModal({
                     Upgrade Gold
                   </p>
                   <p className="font-display text-sm tabular-nums text-cyan-200">
-                    {upgradeGoldBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} G
+                    {upgradeGoldBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })} G
                   </p>
                 </div>
                 <div className="pf-inset rounded-2xl p-2.5 text-white">
@@ -273,7 +273,7 @@ export function CaptainHubModal({
                   YOUR LIVE FLEET RANK
                 </span>
                 <span className="font-display text-sm text-yellow-300 text-outline-gold">
-                  {myRankLabel} • {myTotalGold.toLocaleString()} G
+                  {myRankLabel} • {myTotalGold.toLocaleString('en-US')} G
                 </span>
               </div>
 
@@ -328,7 +328,7 @@ export function CaptainHubModal({
                         'text-amber-300'
                       }`}
                     >
-                      {row.totalGold.toLocaleString()} G
+                      {row.totalGold.toLocaleString('en-US')} G
                     </span>
                   </div>
                 ))}
