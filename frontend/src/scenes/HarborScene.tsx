@@ -132,15 +132,15 @@ export function HarborScene({
                   {harbor.name}
                 </p>
                 <p className="mt-1 text-[11px] font-bold text-sky-100/90">
-                  Up to {maxDailyGold.toLocaleString()} Gold/day (${maxDailyUsdt})
+                  Up to {maxDailyGold.toLocaleString('en-US')} Gold/day (${maxDailyUsdt})
                 </p>
                 <p className="mt-1 flex items-center justify-center gap-1.5 text-[12px] font-extrabold text-amber-200 tabular-nums">
                   <CoinDisc className="h-4 w-4" />
-                  {effectiveUnlockCost.toLocaleString()} GOLD
+                  {effectiveUnlockCost.toLocaleString('en-US')} GOLD
                   {unlockDiscountActive ? ' (20% OFF)' : ''}
                 </p>
                 <p className="mt-0.5 text-[10px] font-bold text-sky-100/75">
-                  Max Crew: {harbor.maxCrew} • Base Hold: {harbor.baseHold.toLocaleString()}
+                  Max Crew: {harbor.maxCrew} • Base Hold: {harbor.baseHold.toLocaleString('en-US')}
                 </p>
                 <button
                   type="button"
@@ -154,8 +154,8 @@ export function HarborScene({
                   {!isPreviousUnlocked && previousHarbor
                     ? `OPEN ${previousHarbor.name} (${previousHarbor.level}/6) FIRST`
                     : canAffordUnlock
-                      ? `UNLOCK FOR ${effectiveUnlockCost.toLocaleString()} GOLD`
-                      : `NEED ${effectiveUnlockCost.toLocaleString()} GOLD`}
+                      ? `UNLOCK FOR ${effectiveUnlockCost.toLocaleString('en-US')} GOLD`
+                      : `NEED ${effectiveUnlockCost.toLocaleString('en-US')} GOLD`}
                 </button>
               </div>
             </div>
