@@ -1,5 +1,5 @@
 import { ArrowUpCircle, Check, Clock, Lock, Package, Play, Tv, Users, Zap } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HARBORS } from '../../data/harbors';
 import { HarborConfig, HarborProgress } from '../../types/game';
 import { formatDaysRemaining, MAX_HOLD_LEVEL, MAX_TOTAL_ADS_PER_DAY, UNLOCK_DISCOUNT_RATE } from '../../utils/economy';
@@ -46,6 +46,8 @@ interface HarborsTabProps {
   onHireCrew: (quantity: 1 | 10 | 50 | 'max') => void;
   onUpgradeHold: () => void;
   onGoHome: () => void;
+  /** When true (UPGRADE HOLD tapped on home), scroll the Cargo Hold card into view. */
+  scrollToHold?: boolean;
 }
 
 export function HarborsTab({
@@ -74,7 +76,19 @@ export function HarborsTab({
   onHireCrew,
   onUpgradeHold,
   onGoHome,
+  scrollToHold = false,
 }: HarborsTabProps) {
+  const holdCardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!scrollToHold) return;
+    // Wait for the tab slide-in animation, then bring the Cargo Hold card into view.
+    const timer = window.setTimeout(() => {
+      holdCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [scrollToHold]);
+
   const [discountFeedback, setDiscountFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [discountBusyId, setDiscountBusyId] = useState<number | null>(null);
 
@@ -252,7 +266,7 @@ export function HarborsTab({
       </div>
 
       {/* Cargo Hold + Hire Crew for the selected harbor */}
-      <div className="pf-panel rounded-3xl p-3">
+      <div ref={holdCardRef} className="pf-panel scroll-mt-14 rounded-3xl p-3">
         <div className="flex items-center gap-3">
           <span className="pf-inset flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-amber-300">
             <Package className="h-8 w-8" strokeWidth={2} />
