@@ -16,6 +16,7 @@ import { formatCooldownHMS } from '../utils/economy';
 import { TranslationBundle } from '../utils/i18n';
 import { ClaimBootyButton } from './ClaimBootyButton';
 import { HireCrewModal } from './HireCrewModal';
+import { UpgradeHoldModal } from './UpgradeHoldModal';
 import { CoinDisc, fmtInt, ProgressBar } from './ui';
 
 interface HomeScreenProps {
@@ -49,11 +50,13 @@ interface HomeScreenProps {
   nowMs: number;
   holdUpgradeCost: number | null;
   holdLevel: number;
+  nextHoldCapacity: number | null;
+  fillDurationHours: number | null;
   t: TranslationBundle;
   onSwitchHarbor: (direction: -1 | 1) => void;
   onOpenHarbors: () => void;
-  onOpenHarborsUpgrade: () => void;
   onHireCrew: (quantity: 1 | 10 | 50 | 'max') => void;
+  onUpgradeHold: () => void;
   onClaimStreak: () => void;
   onWatchDailyBonus: () => void;
   onClaim: () => { claimed: number; mainGold: number; upgradeGold: number; adRequired: boolean };
@@ -84,11 +87,13 @@ export function HomeScreen({
   nowMs,
   holdUpgradeCost,
   holdLevel,
+  nextHoldCapacity,
+  fillDurationHours,
   t,
   onSwitchHarbor,
   onOpenHarbors,
-  onOpenHarborsUpgrade,
   onHireCrew,
+  onUpgradeHold,
   onClaimStreak,
   onWatchDailyBonus,
   onClaim,
@@ -97,6 +102,7 @@ export function HomeScreen({
   const showStreakBanner = streakBonus !== null;
   const showBonusBanner = !showStreakBanner && dailyBonusAdReady;
   const [showHireCrew, setShowHireCrew] = useState(false);
+  const [showUpgradeHold, setShowUpgradeHold] = useState(false);
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-2.5 pb-2 pt-2">
@@ -216,9 +222,14 @@ export function HomeScreen({
 
       <div className="flex-1" />
 
-      {/* Cargo Hold card */}
+      {/* Cargo Hold card — tap to open the upgrade panel */}
       {isUnlocked && (
-        <div className="pf-panel pointer-events-auto rounded-3xl px-3.5 py-2.5">
+        <div
+          className="pf-panel pointer-events-auto cursor-pointer rounded-3xl px-3.5 py-2.5 active:scale-[0.99] transition-transform"
+          onClick={() => setShowUpgradeHold(true)}
+          role="button"
+          aria-label="Upgrade cargo hold"
+        >
           <div className="flex items-center gap-3">
             <span className="pf-inset flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-amber-300">
               <Package className="h-6 w-6" strokeWidth={2.2} />
@@ -283,7 +294,7 @@ export function HomeScreen({
           </button>
           <button
             type="button"
-            onClick={onOpenHarborsUpgrade}
+            onClick={() => setShowUpgradeHold(true)}
             className="btn-navy flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 active:scale-95 transition-transform cursor-pointer"
           >
             <ArrowUpFromLine className="h-5 w-5 text-amber-300" />
@@ -300,6 +311,37 @@ export function HomeScreen({
           </button>
         </div>
       </div>
+
+      {/* Upgrade Hold panel — opens immediately, same as Hire Crew */}
+      <AnimatePresence>
+        {showUpgradeHold && (
+          <div className="pointer-events-auto">
+            <UpgradeHoldModal
+              harbor={harbor}
+              isUnlocked={isUnlocked}
+              holdLevel={holdLevel}
+              holdCapacity={holdCapacity}
+              nextHoldCapacity={nextHoldCapacity}
+              holdUpgradeCost={holdUpgradeCost}
+              fillDurationHours={fillDurationHours}
+              timeToFullSeconds={timeToFullSeconds}
+              unclaimedBooty={unclaimedBooty}
+              holdPercent={holdPercent}
+              crewCount={crewCount}
+              isBoostActive={isBoostActive}
+              totalSpendableGold={totalSpendableGold}
+              goldBalance={goldBalance}
+              upgradeGoldBalance={upgradeGoldBalance}
+              onUpgradeHold={onUpgradeHold}
+              onOpenHarbors={() => {
+                setShowUpgradeHold(false);
+                onOpenHarbors();
+              }}
+              onClose={() => setShowUpgradeHold(false)}
+            />
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Hire Crew panel — opens immediately so hiring is never buried */}
       <AnimatePresence>
