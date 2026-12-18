@@ -3,7 +3,7 @@ import { Tv, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { CaptainHubModal, CaptainMenuSection } from './components/CaptainHubModal';
-import { ClaimBootyButton } from './components/ClaimBootyButton';
+import { HomeScreen } from './components/HomeScreen';
 import { TopHud } from './components/TopHud';
 import { CrewTab } from './components/tabs/CrewTab';
 import { HarborsTab } from './components/tabs/HarborsTab';
@@ -50,7 +50,6 @@ export function App() {
     activeHarbor,
     activeProgress,
     totalSpendableGold,
-    usdtEquivalent,
     totalHourlyGoldRate,
     holdCapacity,
     nextHoldCapacity,
@@ -110,11 +109,27 @@ export function App() {
 
   const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
   const dailyStreakClaimedToday = state.dailyStreakClaimedDate === todayUtc;
+  const streakBonus = dailyStreakClaimedToday
+    ? null
+    : Math.min(100, state.dailyStreak * 15 + 10);
+  const dailyBonusAdReady = state.dailyBonusAdCount < 1 && state.dailyAdCount < 8;
+
+  const handleGoHome = () => {
+    triggerHaptic('light');
+    setMenuSection(null);
+    setActiveTab(null);
+  };
 
   const handleSelectTab = (tab: NavTab) => {
     triggerHaptic('light');
     setMenuSection(null);
     setActiveTab((prev) => (prev === tab ? null : tab));
+  };
+
+  const handleOpenTab = (tab: NavTab) => {
+    triggerHaptic('light');
+    setMenuSection(null);
+    setActiveTab(tab);
   };
 
   const handleToggleProfile = () => {
@@ -131,11 +146,16 @@ export function App() {
     setShowAdGate(false);
   };
 
+  const dailyGoldRate =
+    activeProgress.crewCount *
+    activeHarbor.lootPerPiratePerDay *
+    (isBoostActiveOnActiveMap ? 2 : 1);
+
   return (
-    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#06131d]">
-      {/* 9:16 Mobile-First Telegram Mini App Shell */}
-      <div className="relative flex h-full w-full max-w-[430px] flex-col justify-between overflow-hidden bg-[#0a2334] sm:h-[min(96dvh,860px)] sm:aspect-[9/16] sm:w-auto sm:rounded-[28px] sm:border-2 sm:border-amber-700/50 sm:shadow-[0_24px_70px_rgba(0,0,0,0.8)]">
-        {/* 2.5D Layered Isometric Harbor Slider + Floating Ship + Hold Bubble */}
+    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#050f22]">
+      {/* Mobile-first Telegram Mini App shell */}
+      <div className="relative flex h-full w-full max-w-[430px] flex-col overflow-hidden bg-[#071a33] sm:h-[min(96dvh,860px)] sm:aspect-[9/16] sm:w-auto sm:rounded-[28px] sm:border-2 sm:border-amber-500/40 sm:shadow-[0_24px_70px_rgba(0,0,0,0.8)]">
+        {/* Harbor scene backdrop */}
         <HarborScene
           harbor={activeHarbor}
           harborIndex={state.activeHarborIndex}
@@ -155,20 +175,17 @@ export function App() {
           onUnlock={unlockHarbor}
         />
 
-        {/* Top HUD: Dual Balances, USDT Equivalent & Total Hourly Rate */}
+        {/* Top HUD */}
         <TopHud
-          harbor={activeHarbor}
           goldBalance={state.goldBalance}
           upgradeGoldBalance={state.upgradeGoldBalance}
-          usdtEquivalent={usdtEquivalent}
-          totalHourlyGoldRate={totalHourlyGoldRate}
-          crewCount={activeProgress.crewCount}
-          maxCrew={activeHarbor.maxCrew}
-          holdCapacity={holdCapacity}
+          captainLevel={Math.max(1, state.unlockedHarborIds.length)}
           isMusicMuted={isMusicMuted}
           isMusicPlaying={isMusicPlaying}
-          t={t}
           onToggleMusic={toggleMusic}
+          onOpenWallet={() => handleOpenTab('wallet')}
+          onOpenQuests={() => handleOpenTab('quests')}
+          onOpenSettings={handleToggleProfile}
         />
 
         {/* Captain's Log Modal: Profile, Ranking, Contacts, Language & User Guide */}
@@ -200,21 +217,21 @@ export function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-40 flex items-center justify-center bg-black/65 px-5 backdrop-blur-xs"
+              className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-5 backdrop-blur-xs"
             >
               <motion.div
                 initial={{ scale: 0.9, y: 12 }}
                 animate={{ scale: 1, y: 0 }}
                 exit={{ scale: 0.9 }}
-                className="wood-plank w-full max-w-[300px] rounded-2xl p-4 text-center"
+                className="pf-panel w-full max-w-[300px] rounded-3xl p-4 text-center"
               >
-                <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-cyan-500/25 border-2 border-cyan-300/75 text-cyan-200">
+                <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full border-2 border-cyan-300/70 bg-cyan-500/20 text-cyan-200">
                   <Tv className="h-5 w-5" />
                 </div>
-                <h3 className="font-display text-base text-amber-100 text-outline-dark">
+                <h3 className="font-display text-base text-white text-outline-dark">
                   REWARDED AD CLAIM
                 </h3>
-                <p className="mt-1 text-xs text-amber-100/85">
+                <p className="mt-1 text-xs font-semibold text-sky-100/90">
                   Solo Small Harbor captains get 5 free claims/day. Watch a rewarded ad or unlock
                   Skull Island (2/6) for unlimited ad-free claims.
                 </p>
@@ -222,14 +239,14 @@ export function App() {
                   <button
                     type="button"
                     onClick={handleCompleteRewardedAd}
-                    className="w-full rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 py-2 font-display text-xs text-white text-outline-dark shadow cursor-pointer active:scale-95"
+                    className="btn-green w-full rounded-2xl py-2.5 font-display text-xs cursor-pointer active:scale-95"
                   >
                     WATCH AD & CLAIM {liveUnclaimedBooty.toFixed(4)} G
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowAdGate(false)}
-                    className="w-full rounded-xl bg-amber-950/60 py-1.5 font-display text-xs text-amber-200 cursor-pointer"
+                    className="btn-navy w-full rounded-2xl py-2 font-display text-xs cursor-pointer active:scale-95"
                   >
                     CANCEL
                   </button>
@@ -239,29 +256,29 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* Bottom Interactive Zone */}
-        <div className="relative z-30 mt-auto flex flex-col justify-end">
+        {/* Main area: home scene overlay or full-screen tab */}
+        <main className="relative z-20 min-h-0 flex-1">
           <AnimatePresence mode="wait">
             {activeTab ? (
               <motion.section
                 key={activeTab}
-                initial={{ opacity: 0, y: 28 }}
+                initial={{ opacity: 0, y: 24 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 24 }}
+                exit={{ opacity: 0, y: 16 }}
                 transition={{ duration: 0.22, ease: 'easeOut' }}
-                className="mx-2.5 mb-2 rounded-2xl wood-plank-dark p-3 backdrop-blur-md"
+                className="screen-bg absolute inset-0 overflow-y-auto pirate-scroll"
               >
-                <div className="mb-2 flex items-center justify-between border-b border-amber-700/40 pb-1.5">
-                  <h2 className="font-display text-sm tracking-wide text-amber-200 text-outline-dark">
+                <div className="sticky top-0 z-10 flex items-center justify-between bg-[#071a33]/85 px-3 py-2 backdrop-blur-md">
+                  <h2 className="font-display text-[13px] tracking-wide text-amber-200">
                     {t.tabTitles[activeTab]}
                   </h2>
                   <button
                     type="button"
                     aria-label="Close panel"
                     onClick={() => setActiveTab(null)}
-                    className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-950/70 text-amber-200 hover:text-white cursor-pointer"
+                    className="pf-pill flex h-7 w-7 items-center justify-center rounded-full text-sky-100 hover:text-white cursor-pointer active:scale-95"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
 
@@ -271,6 +288,7 @@ export function App() {
                     nowMs={nowMs}
                     isUnlocked={isCurrentHarborUnlocked}
                     unlockedHarborIds={state.unlockedHarborIds}
+                    harborProgress={state.harborProgress}
                     totalSpendableGold={totalSpendableGold}
                     crewCount={activeProgress.crewCount}
                     holdLevel={activeProgress.holdLevel}
@@ -281,12 +299,8 @@ export function App() {
                     isBoostActive={isBoostActiveOnActiveMap}
                     nextContractExpiresAt={nextContractExpiresAt}
                     bulkHireCosts={bulkHireCosts}
-                    unlockDiscountActive={state.unlockDiscountMapId === activeHarbor.id}
-                    unlockDiscountExpiresAt={
-                      state.unlockDiscountMapId === activeHarbor.id
-                        ? state.unlockDiscountExpiresAt
-                        : null
-                    }
+                    unlockDiscountMapId={state.unlockDiscountMapId}
+                    unlockDiscountExpiresAt={state.unlockDiscountExpiresAt}
                     dailyAdCount={state.dailyAdCount}
                     adCooldownSeconds={adCooldownSeconds}
                     onSwitchHarbor={switchHarbor}
@@ -295,6 +309,7 @@ export function App() {
                     onWatchDiscountAd={(harborId) => watchRewardedAd('unlock_discount', harborId)}
                     onHireCrew={hireCrew}
                     onUpgradeHold={upgradeHold}
+                    onGoHome={handleGoHome}
                   />
                 )}
 
@@ -348,38 +363,53 @@ export function App() {
               </motion.section>
             ) : (
               <motion.div
-                key="claim-cta"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 10 }}
+                key="home"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="mb-3 flex justify-center px-3"
+                className="absolute inset-0"
               >
-                <ClaimBootyButton
+                <HomeScreen
+                  harbor={activeHarbor}
+                  isUnlocked={isCurrentHarborUnlocked}
+                  crewCount={activeProgress.crewCount}
+                  dailyGoldRate={dailyGoldRate}
+                  isBoostActive={isBoostActiveOnActiveMap}
+                  boostRemainingSeconds={boostRemainingSeconds}
                   unclaimedBooty={liveUnclaimedBooty}
                   holdCapacity={holdCapacity}
                   holdPercent={holdPercent}
                   timeToFullSeconds={timeToFullSeconds}
-                  disabled={!isCurrentHarborUnlocked}
                   requiresAd={requiresAdForClaim}
                   freeClaimsRemaining={freeClaimsRemaining}
+                  streakBonus={streakBonus}
+                  dailyBonusAdReady={dailyBonusAdReady}
+                  hireCrewCost={bulkHireCosts[1]}
+                  holdUpgradeCost={holdUpgradeCost}
+                  holdLevel={activeProgress.holdLevel}
                   t={t}
+                  onSwitchHarbor={switchHarbor}
+                  onOpenHarbors={() => handleOpenTab('harbors')}
+                  onClaimStreak={() => void claimDailyStreak()}
+                  onWatchDailyBonus={() => void watchRewardedAd('daily_bonus', activeHarbor.id)}
                   onClaim={claimBooty}
                   onRequireAd={() => setShowAdGate(true)}
                 />
               </motion.div>
             )}
           </AnimatePresence>
+        </main>
 
-          <BottomNav
-            activeTab={activeTab}
-            isProfileOpen={menuSection !== null}
-            claimableQuestsCount={claimableQuestsCount}
-            t={t}
-            onSelectTab={handleSelectTab}
-            onToggleProfile={handleToggleProfile}
-          />
-        </div>
+        <BottomNav
+          activeTab={activeTab}
+          isProfileOpen={menuSection !== null}
+          claimableQuestsCount={claimableQuestsCount}
+          t={t}
+          onGoHome={handleGoHome}
+          onSelectTab={handleSelectTab}
+          onToggleProfile={handleToggleProfile}
+        />
       </div>
     </div>
   );
