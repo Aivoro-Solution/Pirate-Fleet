@@ -36,7 +36,6 @@ function getInitialLanguage(): AppLanguage {
 export function App() {
   const [tgUser, setTgUser] = useState<TelegramUserContext>(() => initTelegramApp());
   const [activeTab, setActiveTab] = useState<NavTab | null>(null);
-  const [harborsScrollTarget, setHarborsScrollTarget] = useState<'hold' | null>(null);
   const [showAdGate, setShowAdGate] = useState(false);
   const [menuSection, setMenuSection] = useState<CaptainMenuSection | null>(null);
   const [language, setLanguage] = useState<AppLanguage>(getInitialLanguage);
@@ -118,30 +117,19 @@ export function App() {
   const handleGoHome = () => {
     triggerHaptic('light');
     setMenuSection(null);
-    setHarborsScrollTarget(null);
     setActiveTab(null);
   };
 
   const handleSelectTab = (tab: NavTab) => {
     triggerHaptic('light');
     setMenuSection(null);
-    setHarborsScrollTarget(null);
     setActiveTab((prev) => (prev === tab ? null : tab));
   };
 
   const handleOpenTab = (tab: NavTab) => {
     triggerHaptic('light');
     setMenuSection(null);
-    setHarborsScrollTarget(null);
     setActiveTab(tab);
-  };
-
-  /** UPGRADE HOLD on home: open Harbors scrolled straight to the Cargo Hold card. */
-  const handleOpenHarborsUpgrade = () => {
-    triggerHaptic('light');
-    setMenuSection(null);
-    setHarborsScrollTarget('hold');
-    setActiveTab('harbors');
   };
 
   const handleToggleProfile = () => {
@@ -320,7 +308,6 @@ export function App() {
                     onHireCrew={hireCrew}
                     onUpgradeHold={upgradeHold}
                     onGoHome={handleGoHome}
-                    scrollToHold={harborsScrollTarget === 'hold'}
                   />
                 )}
 
@@ -405,11 +392,13 @@ export function App() {
                   nowMs={nowMs}
                   holdUpgradeCost={holdUpgradeCost}
                   holdLevel={activeProgress.holdLevel}
+                  nextHoldCapacity={nextHoldCapacity}
+                  fillDurationHours={fillDurationHours}
                   t={t}
                   onSwitchHarbor={switchHarbor}
                   onOpenHarbors={() => handleOpenTab('harbors')}
-                  onOpenHarborsUpgrade={handleOpenHarborsUpgrade}
                   onHireCrew={hireCrew}
+                  onUpgradeHold={upgradeHold}
                   onClaimStreak={() => void claimDailyStreak()}
                   onWatchDailyBonus={() => void watchRewardedAd('daily_bonus', activeHarbor.id)}
                   onClaim={claimBooty}
