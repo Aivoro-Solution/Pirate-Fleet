@@ -1,4 +1,18 @@
-import { Anchor, CheckCircle2, Coins, Compass, Flame, Gift, Package, Tv, Users, Wallet, Zap } from 'lucide-react';
+import {
+  Anchor,
+  Check,
+  Coins,
+  Compass,
+  Flame,
+  Gift,
+  Lock,
+  Package,
+  Play,
+  Send,
+  Users,
+  Wallet,
+  Zap,
+} from 'lucide-react';
 import { useState } from 'react';
 import { HarborConfig, QuestItem } from '../../types/game';
 import {
@@ -18,6 +32,7 @@ import {
   formatCooldownHMS,
 } from '../../utils/economy';
 import { AdPlacement } from '../../services/api';
+import { CoinDisc, ProgressBar, RewardChip, ScreenHeader, SectionLabel } from '../ui';
 
 interface QuestsTabProps {
   activeHarbor: HarborConfig;
@@ -57,9 +72,9 @@ const ICONS = {
 function formatQuestProgress(quest: QuestItem): string {
   const progress = Math.min(quest.progress, quest.target);
   if (quest.unit === 'usd') {
-    return `$${progress.toFixed(2)}/$${quest.target}`;
+    return `$${progress.toFixed(2)} / $${quest.target}`;
   }
-  return `${progress}/${quest.target}`;
+  return `${progress.toLocaleString()} / ${quest.target.toLocaleString()}`;
 }
 
 export function QuestsTab({
@@ -136,202 +151,89 @@ export function QuestsTab({
   const milestoneQuests = sortQuests(quests.filter((q) => q.category !== 'wallet'));
   const walletQuests = sortQuests(quests.filter((q) => q.category === 'wallet'));
 
+  // 7-day streak strip: today's circle is the current streak day (wraps weekly).
+  const streakBonus = Math.min(100, dailyStreak * 15 + 10);
+  const todayIndex = dailyStreakClaimedToday
+    ? (Math.max(1, dailyStreak) - 1) % 7
+    : Math.max(0, dailyStreak) % 7;
+
   return (
-    <div className="space-y-2 max-h-[310px] overflow-y-auto pirate-scroll pr-1">
-      {/* Daily Streak Card */}
-      <div className="wood-plank flex items-center justify-between gap-2 rounded-xl p-2.5">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-950/60 text-orange-300">
-            <Flame className="h-4.5 w-4.5" />
-          </div>
-          <div>
-            <p className="font-display text-xs text-amber-100 text-outline-dark">
-              DAILY STREAK • DAY {dailyStreak}
-            </p>
-            <p className="text-[10px] font-bold text-amber-200/85">
-              Bonus +{Math.min(100, dailyStreak * 15 + 10)} Upgrade Gold
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          disabled={dailyStreakClaimedToday}
-          onClick={onClaimDailyStreak}
-          className="rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 px-2.5 py-1.5 font-display text-[11px] text-amber-950 shadow active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-        >
-          {dailyStreakClaimedToday ? 'CLAIMED' : 'CHECK IN'}
-        </button>
-      </div>
+    <div className="space-y-3 px-2.5 pb-3 pt-2">
+      <ScreenHeader title="QUESTS & REWARDS" goldWord="& REWARDS" subtitle="Finish quests, keep your streak, earn bonus Gold every day." />
 
-      {/* Daily Treasure & 2x Speed Booster */}
-      <div className="wood-plank-dark rounded-xl p-2.5 space-y-2">
-        <div className="flex items-center justify-between text-[10px] font-extrabold text-cyan-200">
-          <span className="flex items-center gap-1">
-            <Tv className="h-3.5 w-3.5" />
-            DAILY AD REWARDS ({dailyAdCount}/{MAX_TOTAL_ADS_PER_DAY} TODAY)
-          </span>
-          <span>{onCooldown ? `Cooldown ${adCooldownSeconds}s` : '2m cooldown'}</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          {/* Treasure Ad */}
-          <button
-            type="button"
-            disabled={
-              maxAdsReached ||
-              onCooldown ||
-              dailyTreasureAdCount >= MAX_TREASURE_ADS_PER_DAY
-            }
-            onClick={() => handleWatch('treasure')}
-            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="font-display text-[11px] text-amber-950">
-              TREASURE AD ({dailyTreasureAdCount}/{MAX_TREASURE_ADS_PER_DAY})
-            </span>
-            <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
-              +{TREASURE_AD_REWARD_GOLD} Upgrade Gold
-            </span>
-          </button>
-
-          {/* 2x Speed Boost Ad (Maps 1 & 2 only) */}
-          <button
-            type="button"
-            disabled={
-              !boostEligible ||
-              maxAdsReached ||
-              onCooldown ||
-              dailyBoostAdCount >= MAX_BOOST_ADS_PER_DAY
-            }
-            onClick={() => handleWatch('boost')}
-            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
-              <Zap className="h-3 w-3 text-amber-700" />
-              2X BOOST ({dailyBoostAdCount}/{MAX_BOOST_ADS_PER_DAY})
-            </span>
-            <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
-              {isBoostActiveOnActiveMap
-                ? `Active ${formatCooldownHMS(boostRemainingSeconds)}`
-                : BOOST_ELIGIBLE_MAP_IDS.includes(activeHarbor.id)
-                  ? '1h • Maps 1 & 2'
-                  : 'Maps 1 & 2 only'}
-            </span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          {/* Daily Bonus Ad */}
-          <button
-            type="button"
-            disabled={maxAdsReached || onCooldown || dailyBonusAdCount >= MAX_DAILY_BONUS_ADS_PER_DAY}
-            onClick={() => handleWatch('daily_bonus')}
-            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
-              <Gift className="h-3 w-3 text-amber-700" />
-              DAILY BONUS ({dailyBonusAdCount}/{MAX_DAILY_BONUS_ADS_PER_DAY})
-            </span>
-            <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
-              +{DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Upgrade Gold
-            </span>
-          </button>
-
-          {/* Extra Treasure Ad (after 5 Treasure Ads) */}
-          <button
-            type="button"
-            disabled={
-              maxAdsReached ||
-              onCooldown ||
-              dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY ||
-              dailyExtraTreasureAdCount >= MAX_EXTRA_TREASURE_ADS_PER_DAY
-            }
-            onClick={() => handleWatch('extra_treasure')}
-            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="font-display text-[11px] text-amber-950">
-              EXTRA TREASURE ({dailyExtraTreasureAdCount}/{MAX_EXTRA_TREASURE_ADS_PER_DAY})
-            </span>
-            <span className="mt-0.5 text-[10px] font-extrabold text-emerald-800">
-              {dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY
-                ? `After ${MAX_TREASURE_ADS_PER_DAY} Treasure Ads`
-                : `+${EXTRA_TREASURE_AD_REWARD_GOLD} Upgrade Gold`}
-            </span>
-          </button>
-
-          {/* Free Crew Ad */}
-          <button
-            type="button"
-            disabled={
-              !isCurrentHarborUnlocked ||
-              maxAdsReached ||
-              onCooldown ||
-              dailyFreeCrewAdCount >= MAX_FREE_CREW_ADS_PER_DAY
-            }
-            onClick={() => handleWatch('free_crew')}
-            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
-              <Users className="h-3 w-3 text-amber-700" />
-              FREE CREW ({dailyFreeCrewAdCount}/{MAX_FREE_CREW_ADS_PER_DAY})
-            </span>
-            <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
-              {freeCrewCount > 0
-                ? `+${freeCrewCount} crew active now`
-                : `+${FREE_CREW_AD_CREW} crew • 1h`}
-            </span>
-          </button>
-
-          {/* Instant Hold Fill: watch 10 ads to fill this Hold */}
-          <button
-            type="button"
-            disabled={
-              !isCurrentHarborUnlocked ||
-              holdFillCooldownSeconds > 0 ||
-              dailyHoldFillAdCount >= MAX_HOLD_FILLS_PER_DAY
-            }
-            onClick={() => handleWatch('hold_fill')}
-            className="scroll-badge flex flex-col items-start rounded-lg p-2 text-left text-amber-950 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <span className="flex items-center gap-1 font-display text-[11px] text-amber-950">
-              <Package className="h-3 w-3 text-amber-700" />
-              INSTANT HOLD FILL ({holdFillProgress}/{HOLD_FILL_ADS_REQUIRED})
-            </span>
-            <span className="mt-0.5 text-[10px] font-extrabold text-amber-900">
-              {dailyHoldFillAdCount >= MAX_HOLD_FILLS_PER_DAY
-                ? 'Done for today'
-                : holdFillCooldownSeconds > 0
-                  ? `Next ad in ${holdFillCooldownSeconds}s`
-                  : `Watch ${HOLD_FILL_ADS_REQUIRED} ads to fill your Hold (${holdFillProgress}/${HOLD_FILL_ADS_REQUIRED})`}
-            </span>
-            <span className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-amber-950/20">
-              <span
-                className="block h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
-                style={{ width: `${Math.round((holdFillProgress / HOLD_FILL_ADS_REQUIRED) * 100)}%` }}
-              />
-            </span>
-            <span className="mt-0.5 text-[9px] font-bold text-amber-800/80">
-              Refreshes daily at midnight (UTC)
-            </span>
-          </button>
-        </div>
-
-        {adFeedback && (
-          <p
-            className={`text-center text-[10px] font-extrabold ${
-              adFeedback.isError ? 'text-rose-300' : 'text-emerald-300'
-            }`}
-          >
-            {adFeedback.text}
+      {/* Daily Streak */}
+      <div className="pf-panel rounded-3xl p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 font-display text-[13px] tracking-wide text-white">
+            <Flame className="h-4 w-4 text-orange-400" />
+            DAILY STREAK
           </p>
-        )}
+          <span className="flex items-center gap-1 rounded-full border border-orange-400/50 bg-orange-500/15 px-2 py-0.5 text-[10px] font-black text-orange-200">
+            <Flame className="h-3 w-3" />
+            {dailyStreak} Day Streak!
+          </span>
+        </div>
+
+        <div className="mt-3 flex items-start justify-between px-0.5">
+          {Array.from({ length: 7 }, (_, i) => {
+            const isToday = i === todayIndex;
+            const isDone = i < todayIndex || (isToday && dailyStreakClaimedToday);
+            return (
+              <div key={i} className="flex flex-col items-center gap-1">
+                <span
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border-2 ${
+                    isDone
+                      ? 'border-amber-400 bg-gradient-to-b from-amber-300 to-amber-500 text-emerald-800 shadow-[0_0_10px_rgba(245,185,33,0.45)]'
+                      : isToday
+                        ? 'border-amber-300 bg-gradient-to-b from-amber-200 to-amber-400 text-amber-900 shadow-[0_0_16px_rgba(245,185,33,0.85)]'
+                        : 'border-sky-200/25 bg-[#0a2547] text-sky-200/60'
+                  }`}
+                >
+                  {isDone ? (
+                    <Check className="h-5 w-5" strokeWidth={3.2} />
+                  ) : isToday ? (
+                    <CoinDisc className="h-6 w-6" />
+                  ) : (
+                    <Lock className="h-4 w-4" />
+                  )}
+                </span>
+                <span className={`text-[9px] font-extrabold ${isToday ? 'text-amber-300' : 'text-sky-100/70'}`}>
+                  Day {i + 1}
+                </span>
+                {isToday && (
+                  <span className="rounded bg-amber-400 px-1 py-px text-[7px] font-black tracking-wider text-amber-950">
+                    TODAY
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold text-sky-100/90">
+            <CoinDisc className="h-5 w-5" />
+            {dailyStreakClaimedToday
+              ? 'Checked in today — come back tomorrow!'
+              : `Day ${dailyStreak + 1} streak — claim +${streakBonus} Upgrade Gold`}
+          </p>
+          <button
+            type="button"
+            disabled={dailyStreakClaimedToday}
+            onClick={onClaimDailyStreak}
+            className="btn-gold shrink-0 rounded-2xl px-4 py-2 font-display text-[13px] active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {dailyStreakClaimedToday ? 'CLAIMED' : 'CLAIM'}
+          </button>
+        </div>
       </div>
 
       {questFeedback && (
         <p
-          className={`rounded-lg px-2 py-1.5 text-center text-[10px] font-extrabold ${
+          className={`rounded-2xl px-3 py-2 text-center text-[11px] font-extrabold ${
             questFeedback.isError
-              ? 'bg-rose-950/70 text-rose-200'
-              : 'bg-emerald-950/70 text-emerald-200'
+              ? 'border border-rose-400/50 bg-rose-950/70 text-rose-200'
+              : 'border border-emerald-400/50 bg-emerald-950/70 text-emerald-200'
           }`}
         >
           {questFeedback.text}
@@ -339,76 +241,212 @@ export function QuestsTab({
       )}
 
       {/* Milestone Quests */}
-      {milestoneQuests.map(renderQuest)}
+      <div className="space-y-2">{milestoneQuests.map(renderQuest)}</div>
 
       {/* Wallet Quests */}
       {walletQuests.length > 0 && (
-        <p className="flex items-center gap-1 px-0.5 pt-1 text-[10px] font-extrabold tracking-wide text-amber-200">
-          <Wallet className="h-3.5 w-3.5" />
-          WALLET QUESTS
-        </p>
+        <>
+          <SectionLabel>Wallet Quests</SectionLabel>
+          <div className="space-y-2">{walletQuests.map(renderQuest)}</div>
+        </>
       )}
-      {walletQuests.map(renderQuest)}
+
+      {/* Daily Ad Rewards */}
+      <SectionLabel>Daily Ad Rewards</SectionLabel>
+      <div className="pf-panel rounded-3xl p-3">
+        <div className="flex items-center justify-between text-[10px] font-extrabold text-sky-200">
+          <span>
+            ADS TODAY ({dailyAdCount}/{MAX_TOTAL_ADS_PER_DAY})
+          </span>
+          <span>{onCooldown ? `Cooldown ${adCooldownSeconds}s` : '2m cooldown between ads'}</span>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-3 gap-2">
+          {renderAdCard({
+            title: 'Treasure Ad',
+            reward: `+${TREASURE_AD_REWARD_GOLD.toLocaleString()}`,
+            sub: `${dailyTreasureAdCount}/${MAX_TREASURE_ADS_PER_DAY} today`,
+            icon: <img src="/assets/chest.webp" alt="" aria-hidden="true" className="h-10 w-10 object-contain" draggable={false} />,
+            disabled: maxAdsReached || onCooldown || dailyTreasureAdCount >= MAX_TREASURE_ADS_PER_DAY,
+            onClick: () => handleWatch('treasure'),
+          })}
+          {renderAdCard({
+            title: 'Daily Bonus',
+            reward: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()}`,
+            sub: `${dailyBonusAdCount}/${MAX_DAILY_BONUS_ADS_PER_DAY} today`,
+            icon: <Gift className="h-9 w-9 text-amber-300" />,
+            disabled: maxAdsReached || onCooldown || dailyBonusAdCount >= MAX_DAILY_BONUS_ADS_PER_DAY,
+            onClick: () => handleWatch('daily_bonus'),
+          })}
+          {renderAdCard({
+            title: 'Instant Hold Fill',
+            reward: `${holdFillProgress} / ${HOLD_FILL_ADS_REQUIRED}`,
+            sub:
+              dailyHoldFillAdCount >= MAX_HOLD_FILLS_PER_DAY
+                ? 'Done for today'
+                : holdFillCooldownSeconds > 0
+                  ? `Next ad in ${holdFillCooldownSeconds}s`
+                  : `Watch ${HOLD_FILL_ADS_REQUIRED} ads to fill your Hold`,
+            icon: <Package className="h-9 w-9 text-amber-300" />,
+            disabled:
+              !isCurrentHarborUnlocked ||
+              holdFillCooldownSeconds > 0 ||
+              dailyHoldFillAdCount >= MAX_HOLD_FILLS_PER_DAY,
+            onClick: () => handleWatch('hold_fill'),
+            progress: holdFillProgress / HOLD_FILL_ADS_REQUIRED,
+          })}
+        </div>
+
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {renderAdCard({
+            title: '2X Boost',
+            reward: isBoostActiveOnActiveMap ? formatCooldownHMS(boostRemainingSeconds) : '1 hour',
+            sub: `${dailyBoostAdCount}/${MAX_BOOST_ADS_PER_DAY} • Maps 1 & 2`,
+            icon: <Zap className="h-9 w-9 text-amber-300" />,
+            disabled: !boostEligible || maxAdsReached || onCooldown || dailyBoostAdCount >= MAX_BOOST_ADS_PER_DAY,
+            onClick: () => handleWatch('boost'),
+          })}
+          {renderAdCard({
+            title: 'Free Crew',
+            reward: `+${FREE_CREW_AD_CREW} crew`,
+            sub: freeCrewCount > 0 ? `+${freeCrewCount} active now` : `${dailyFreeCrewAdCount}/${MAX_FREE_CREW_ADS_PER_DAY} • 1h`,
+            icon: <Users className="h-9 w-9 text-sky-300" />,
+            disabled:
+              !isCurrentHarborUnlocked ||
+              maxAdsReached ||
+              onCooldown ||
+              dailyFreeCrewAdCount >= MAX_FREE_CREW_ADS_PER_DAY,
+            onClick: () => handleWatch('free_crew'),
+          })}
+          {renderAdCard({
+            title: 'Extra Treasure',
+            reward: `+${EXTRA_TREASURE_AD_REWARD_GOLD.toLocaleString()}`,
+            sub:
+              dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY
+                ? `After ${MAX_TREASURE_ADS_PER_DAY} Treasure Ads`
+                : `${dailyExtraTreasureAdCount}/${MAX_EXTRA_TREASURE_ADS_PER_DAY} today`,
+            icon: <Coins className="h-9 w-9 text-amber-300" />,
+            disabled:
+              maxAdsReached ||
+              onCooldown ||
+              dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY ||
+              dailyExtraTreasureAdCount >= MAX_EXTRA_TREASURE_ADS_PER_DAY,
+            onClick: () => handleWatch('extra_treasure'),
+          })}
+        </div>
+
+        <p className="mt-2 text-center text-[9px] font-bold text-sky-100/60">
+          Instant Hold Fill refreshes daily at midnight (UTC)
+        </p>
+
+        {adFeedback && (
+          <p
+            className={`mt-2 rounded-xl px-2 py-1.5 text-center text-[11px] font-extrabold ${
+              adFeedback.isError
+                ? 'border border-rose-400/50 bg-rose-950/70 text-rose-200'
+                : 'border border-emerald-400/50 bg-emerald-950/70 text-emerald-200'
+            }`}
+          >
+            {adFeedback.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 
+  function renderAdCard(args: {
+    title: string;
+    reward: string;
+    sub: string;
+    icon: React.ReactNode;
+    disabled: boolean;
+    onClick: () => void;
+    progress?: number;
+  }) {
+    return (
+      <button
+        type="button"
+        disabled={args.disabled}
+        onClick={args.onClick}
+        className="pf-card flex flex-col items-center rounded-3xl px-1.5 py-2.5 text-center active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+      >
+        <span className="flex h-11 items-center justify-center">{args.icon}</span>
+        <span className="mt-1 font-display text-[11px] leading-tight text-white">{args.title}</span>
+        <span className="font-display text-[13px] leading-tight text-amber-300 tabular-nums">{args.reward}</span>
+        {args.progress !== undefined && (
+          <span className="mt-1.5 w-full px-1">
+            <ProgressBar ratio={args.progress} tone="green" className="h-2" />
+          </span>
+        )}
+        <span className="mt-1.5 flex h-8 w-8 items-center justify-center rounded-full border-2 border-amber-400 bg-gradient-to-b from-amber-300 to-amber-500 text-amber-950 shadow-[0_0_12px_rgba(245,185,33,0.5)]">
+          <Play className="h-4 w-4 translate-x-px" fill="currentColor" />
+        </span>
+        <span className="mt-1 text-[8px] font-extrabold uppercase tracking-wide text-sky-100/70">
+          {args.sub}
+        </span>
+      </button>
+    );
+  }
+
   function renderQuest(quest: QuestItem) {
-        const Icon = ICONS[quest.icon];
-        const ratio = Math.min(1, quest.progress / quest.target);
-        const isComplete = quest.progress >= quest.target;
-        const isMainGold = quest.rewardType === 'gold';
-        const isCrewQuest = quest.rewardType === 'crew';
+    const isNameQuest = quest.rewardType === 'crew';
+    const Icon = isNameQuest ? Send : ICONS[quest.icon];
+    const ratio = Math.min(1, quest.progress / quest.target);
+    const isComplete = quest.progress >= quest.target;
 
-        return (
-          <div
-            key={quest.id}
-            className="scroll-badge flex items-center justify-between gap-2.5 rounded-xl p-2 text-amber-950"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg wood-plank text-amber-200">
-                <Icon className="h-4 w-4" />
-              </div>
+    return (
+      <div key={quest.id} className="pf-card flex items-center gap-2.5 rounded-3xl p-2.5">
+        <span
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 ${
+            isNameQuest
+              ? 'border-sky-300/60 bg-gradient-to-b from-sky-400 to-sky-600 text-white'
+              : 'border-amber-400/50 bg-[#0a2547] text-amber-300'
+          }`}
+        >
+          <Icon className="h-5 w-5" strokeWidth={2.4} />
+        </span>
 
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-xs text-amber-950">{quest.title}</p>
-                <p className="text-[10px] font-bold leading-snug text-amber-900/80">
-                  {quest.description}
-                </p>
-
-                <div className="mt-1 flex items-center gap-2">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-amber-950/20">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300"
-                      style={{ width: `${Math.round(ratio * 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-[10px] font-extrabold text-amber-900 tabular-nums">
-                    {formatQuestProgress(quest)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {quest.claimed ? (
-              <span className="flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700/15 px-2 py-1 text-[10px] font-extrabold text-emerald-800">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                CLAIMED
-              </span>
-            ) : (
-              <button
-                type="button"
-                disabled={!isComplete && !isCrewQuest}
-                onClick={() => handleClaimQuest(quest)}
-                className={`shrink-0 rounded-lg px-2.5 py-1.5 font-display text-[10px] shadow border active:scale-95 transition-transform disabled:opacity-45 cursor-pointer ${
-                  isMainGold
-                    ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-amber-950 border-amber-700/40'
-                    : 'bg-gradient-to-b from-cyan-300 to-sky-500 text-slate-950 border-sky-700/40'
-                }`}
-              >
-                +{quest.rewardGold.toLocaleString()} {isCrewQuest ? 'CREW' : isMainGold ? 'GOLD' : 'UPG'}
-              </button>
-            )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display text-[13px] text-white">{quest.title}</p>
+          <p className="text-[10px] font-bold leading-snug text-sky-100/75">{quest.description}</p>
+          <div className="mt-1.5">
+            <ProgressBar
+              ratio={ratio}
+              tone={isComplete ? 'green' : 'gold'}
+              className="h-3.5"
+              label={formatQuestProgress(quest)}
+            />
           </div>
-        );
+        </div>
+
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <RewardChip amount={quest.rewardGold} kind={quest.rewardType} />
+          {quest.claimed ? (
+            <span className="btn-green flex items-center gap-1 rounded-xl px-3 py-1.5 font-display text-[11px]">
+              <Check className="h-3.5 w-3.5" strokeWidth={3.2} />
+              CLAIMED
+            </span>
+          ) : isNameQuest ? (
+            <button
+              type="button"
+              onClick={() => handleClaimQuest(quest)}
+              className="btn-blue rounded-xl px-4 py-1.5 font-display text-[11px] active:scale-95 transition-transform cursor-pointer"
+            >
+              CHECK
+            </button>
+          ) : isComplete ? (
+            <button
+              type="button"
+              onClick={() => handleClaimQuest(quest)}
+              className="btn-green rounded-xl px-4 py-1.5 font-display text-[11px] active:scale-95 transition-transform cursor-pointer"
+            >
+              CLAIM
+            </button>
+          ) : (
+            <span className="btn-dim rounded-xl px-3 py-1.5 font-display text-[10px]">IN PROGRESS</span>
+          )}
+        </div>
+      </div>
+    );
   }
 }
