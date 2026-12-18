@@ -268,10 +268,8 @@ export function App() {
                 transition={{ duration: 0.22, ease: 'easeOut' }}
                 className="screen-bg absolute inset-0 overflow-y-auto pirate-scroll"
               >
-                <div className="sticky top-0 z-10 flex items-center justify-between bg-[#071a33]/85 px-3 py-2 backdrop-blur-md">
-                  <h2 className="font-display text-[13px] tracking-wide text-amber-200">
-                    {t.tabTitles[activeTab]}
-                  </h2>
+                {/* Each tab renders its own large banner title, so this bar only carries the close button. */}
+                <div className="sticky top-0 z-10 flex items-center justify-end bg-[#071a33]/85 px-3 py-2 backdrop-blur-md">
                   <button
                     type="button"
                     aria-label="Close panel"
