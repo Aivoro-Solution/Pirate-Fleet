@@ -14,7 +14,7 @@ import { HarborConfig } from '../types/game';
 import { formatCooldownHMS } from '../utils/economy';
 import { TranslationBundle } from '../utils/i18n';
 import { ClaimBootyButton } from './ClaimBootyButton';
-import { CoinDisc, ProgressBar } from './ui';
+import { CoinDisc, fmtInt, ProgressBar } from './ui';
 
 interface HomeScreenProps {
   harbor: HarborConfig;
@@ -183,7 +183,7 @@ export function HomeScreen({
               {crewCount}/{harbor.maxCrew}
             </span>
             <span className="mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold text-amber-200 tabular-nums">
-              <CoinDisc className="h-4 w-4" />+{dailyGoldRate.toLocaleString()} Gold/day
+              <CoinDisc className="h-4 w-4" />+{dailyGoldRate.toLocaleString('en-US')} Gold/day
             </span>
           </button>
         </div>
@@ -205,13 +205,17 @@ export function HomeScreen({
                   <span className="ml-1.5 text-[10px] text-amber-300">Lv. {holdLevel}</span>
                 </p>
                 <p className="text-[11px] font-extrabold text-sky-100/90 tabular-nums">
-                  {unclaimedBooty.toFixed(2)}/{holdCapacity.toLocaleString()}
+                  {fmtInt(unclaimedBooty)} / {fmtInt(holdCapacity)} ({holdPercent}%)
                 </p>
               </div>
               <ProgressBar ratio={holdPercent / 100} className="mt-1.5 h-3" />
               <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-sky-100/80 tabular-nums">
                 <span>
-                  {unclaimedBooty.toFixed(2)} / {holdCapacity.toLocaleString()} ({holdPercent}%)
+                  {holdPercent >= 100
+                    ? 'Hold is full — claim now!'
+                    : timeToFullSeconds === null
+                      ? 'Hire crew to start looting'
+                      : 'Crew is filling your hold'}
                 </span>
                 <span className="flex items-center gap-1 text-cyan-200">
                   <Clock className="h-3 w-3" />
@@ -248,7 +252,7 @@ export function HomeScreen({
             <span className="flex flex-col items-start leading-none">
               <span className="font-display text-[13px] tracking-wide">HIRE CREW</span>
               <span className="mt-0.5 text-[9px] font-extrabold text-amber-200/90 tabular-nums">
-                {isUnlocked ? `${hireCrewCost.toLocaleString()} G each` : 'Unlock harbor first'}
+                {isUnlocked ? `${hireCrewCost.toLocaleString('en-US')} G each` : 'Unlock harbor first'}
               </span>
             </span>
           </button>
@@ -265,7 +269,7 @@ export function HomeScreen({
                   ? 'Unlock harbor first'
                   : holdUpgradeCost === null
                     ? 'Max level'
-                    : `${holdUpgradeCost.toLocaleString()} G`}
+                    : `${holdUpgradeCost.toLocaleString('en-US')} G`}
               </span>
             </span>
           </button>
