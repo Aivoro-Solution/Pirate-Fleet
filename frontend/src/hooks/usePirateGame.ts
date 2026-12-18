@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyApiHarborData,
   HARBORS,
   INITIAL_CREW_MATES,
   INITIAL_QUESTS,
@@ -282,6 +283,8 @@ function formatIsoTimeLabel(isoStr: string): string {
 }
 
 function mapApiStateToGameState(api: ApiGameState, prev: GameState): GameState {
+  // Harbor names/prices always come from the backend; static config is fallback only.
+  applyApiHarborData(api.maps);
   const nowMs = Date.now();
   const todayUtc = getUtcDateKey(nowMs);
   const unlockedHarborIds = api.maps.filter((m) => m.unlocked).map((m) => m.id);
@@ -1451,7 +1454,7 @@ export function usePirateGame(initialStartParam?: string) {
         triggerHaptic('medium');
         return {
           ok: false,
-          error: `Insufficient withdrawable GOLD (need ${goldRequired.toLocaleString()} G)`,
+          error: `Insufficient withdrawable GOLD (need ${goldRequired.toLocaleString('en-US')} G)`,
         };
       }
 
