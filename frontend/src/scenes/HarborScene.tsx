@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, PanInfo } from 'framer-motion';
-import { Lock } from 'lucide-react';
+import { Lock, Tv, Zap } from 'lucide-react';
 import { HARBORS } from '../data/harbors';
 import { HarborConfig } from '../types/game';
+import { MAX_TOTAL_ADS_PER_DAY, UNLOCK_DISCOUNT_RATE } from '../utils/economy';
 import { CoinDisc } from '../components/ui';
 
 interface HarborSceneProps {
@@ -17,7 +18,12 @@ interface HarborSceneProps {
   onSwitchHarbor: (direction: -1 | 1) => void;
   onSelectHarbor: (index: number) => void;
   unlockDiscountActive?: boolean;
+  unlockDiscountExpiresAt?: number | null;
+  nowMs?: number;
+  dailyAdCount?: number;
+  adCooldownSeconds?: number;
   onUnlock: (harborId: number, useDiscount?: boolean) => void;
+  onWatchDiscountAd?: (harborId: number) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const slideVariants = {
@@ -50,16 +56,38 @@ export function HarborScene({
   holdPercent,
   onSwitchHarbor,
   unlockDiscountActive = false,
+  unlockDiscountExpiresAt = null,
+  nowMs = 0,
+  dailyAdCount = 0,
+  adCooldownSeconds = 0,
   onUnlock,
+  onWatchDiscountAd,
 }: HarborSceneProps) {
+  const [discountBusy, setDiscountBusy] = useState(false);
+  const [discountFeedback, setDiscountFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const previousHarbor = HARBORS.find((h) => h.level === harbor.level - 1);
   const isPreviousUnlocked = !previousHarbor || unlockedHarborIds.includes(previousHarbor.id);
   const effectiveUnlockCost = unlockDiscountActive
-    ? Math.ceil(harbor.unlockCost * 0.8)
+    ? Math.ceil(harbor.unlockCost * (1 - UNLOCK_DISCOUNT_RATE))
     : harbor.unlockCost;
   const canAffordUnlock = isPreviousUnlocked && goldBalance >= effectiveUnlockCost;
-  const maxDailyGold = harbor.maxCrew * harbor.lootPerPiratePerDay;
-  const maxDailyUsdt = (maxDailyGold / 50_000).toFixed(2);
+  const discountMinutesLeft =
+    unlockDiscountActive && unlockDiscountExpiresAt !== null
+      ? Math.max(1, Math.ceil((unlockDiscountExpiresAt - nowMs) / 60000))
+      : 0;
+
+  const handleDiscountAd = async () => {
+    if (discountBusy || !onWatchDiscountAd) return;
+    setDiscountBusy(true);
+    const res = await onWatchDiscountAd(harbor.id);
+    setDiscountBusy(false);
+    setDiscountFeedback(
+      res.ok
+        ? { text: `20% off active for 10 minutes — unlock ${harbor.name} for ${Math.ceil(harbor.unlockCost * (1 - UNLOCK_DISCOUNT_RATE)).toLocaleString('en-US')} Gold!` }
+        : { text: res.error ?? 'Ad was not completed, so no discount was applied', isError: true }
+    );
+    window.setTimeout(() => setDiscountFeedback(null), 4000);
+  };
   const canSlidePrev = harborIndex > 0;
   const canSlideNext = harborIndex < HARBORS.length - 1;
 
@@ -131,17 +159,60 @@ export function HarborScene({
                 <p className="font-display text-xl leading-tight text-white text-outline-dark">
                   {harbor.name}
                 </p>
-                <p className="mt-1 text-[11px] font-bold text-sky-100/90">
-                  Up to {maxDailyGold.toLocaleString('en-US')} Gold/day (${maxDailyUsdt})
-                </p>
-                <p className="mt-1 flex items-center justify-center gap-1.5 text-[12px] font-extrabold text-amber-200 tabular-nums">
+                <p className="mt-1.5 flex items-center justify-center gap-1.5 text-[12px] font-extrabold text-amber-200 tabular-nums">
                   <CoinDisc className="h-4 w-4" />
-                  {effectiveUnlockCost.toLocaleString('en-US')} GOLD
-                  {unlockDiscountActive ? ' (20% OFF)' : ''}
+                  {unlockDiscountActive ? (
+                    <>
+                      {effectiveUnlockCost.toLocaleString('en-US')} GOLD
+                      <span className="text-sky-100/60 line-through">
+                        {harbor.unlockCost.toLocaleString('en-US')}
+                      </span>
+                    </>
+                  ) : (
+                    <>{effectiveUnlockCost.toLocaleString('en-US')} GOLD</>
+                  )}
                 </p>
-                <p className="mt-0.5 text-[10px] font-bold text-sky-100/75">
-                  Max Crew: {harbor.maxCrew} • Base Hold: {harbor.baseHold.toLocaleString('en-US')}
-                </p>
+                {unlockDiscountActive ? (
+                  <span className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-600/25 px-3 py-1.5 text-[11px] font-black text-emerald-200 tabular-nums">
+                    <Zap className="h-3.5 w-3.5" />
+                    20% OFF active • {discountMinutesLeft} min left
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={
+                      !isPreviousUnlocked ||
+                      discountBusy ||
+                      dailyAdCount >= MAX_TOTAL_ADS_PER_DAY ||
+                      adCooldownSeconds > 0
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDiscountAd();
+                    }}
+                    className="btn-green mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 font-display text-[12px] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Tv className="h-4 w-4" />
+                    {!isPreviousUnlocked
+                      ? 'Watch Ad — 20% OFF Unlock'
+                      : discountBusy
+                        ? 'Loading ad…'
+                        : adCooldownSeconds > 0
+                          ? `Ad in ${adCooldownSeconds}s`
+                          : 'Watch Ad — 20% OFF Unlock'}
+                  </button>
+                )}
+                {discountFeedback && (
+                  <p
+                    className={`mt-2 rounded-xl px-2 py-1.5 text-[10px] font-extrabold ${
+                      discountFeedback.isError
+                        ? 'border border-rose-400/50 bg-rose-950/70 text-rose-200'
+                        : 'border border-emerald-400/50 bg-emerald-950/70 text-emerald-200'
+                    }`}
+                  >
+                    {discountFeedback.text}
+                  </p>
+                )}
                 <button
                   type="button"
                   disabled={!canAffordUnlock}
@@ -149,12 +220,12 @@ export function HarborScene({
                     e.stopPropagation();
                     onUnlock(harbor.id, unlockDiscountActive);
                   }}
-                  className="btn-gold mt-3 w-full rounded-2xl px-3 py-2.5 font-display text-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="btn-gold mt-2.5 w-full rounded-2xl px-3 py-2.5 font-display text-sm active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {!isPreviousUnlocked && previousHarbor
-                    ? `OPEN ${previousHarbor.name} (${previousHarbor.level}/6) FIRST`
+                    ? `OPEN ${previousHarbor.name} FIRST`
                     : canAffordUnlock
-                      ? `UNLOCK FOR ${effectiveUnlockCost.toLocaleString('en-US')} GOLD`
+                      ? `UNLOCK ${effectiveUnlockCost.toLocaleString('en-US')} G`
                       : `NEED ${effectiveUnlockCost.toLocaleString('en-US')} GOLD`}
                 </button>
               </div>
