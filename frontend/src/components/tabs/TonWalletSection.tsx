@@ -100,7 +100,7 @@ function TonWalletInner({ variant, onGameStateUpdate, onWalletChange }: TonWalle
       if (credited) {
         triggerHaptic('success');
         setStatus({
-          text: `Deposit confirmed! ${(parsed * DEPOSIT_GOLD_PER_USDT).toLocaleString()} Gold added.`,
+          text: `Deposit confirmed! ${(parsed * DEPOSIT_GOLD_PER_USDT).toLocaleString('en-US')} Gold added.`,
         });
       } else {
         setStatus({
@@ -183,7 +183,7 @@ function TonWalletInner({ variant, onGameStateUpdate, onWalletChange }: TonWalle
               <p className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-sky-100/90 tabular-nums">
                 <Coins className="h-3.5 w-3.5 text-amber-600" />
                 You receive{' '}
-                {((Number(amount) || 0) * DEPOSIT_GOLD_PER_USDT).toLocaleString()} Gold — no
+                {((Number(amount) || 0) * DEPOSIT_GOLD_PER_USDT).toLocaleString('en-US')} Gold — no
                 fee taken.
               </p>
               <button
