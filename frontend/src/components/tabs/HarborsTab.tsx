@@ -1,14 +1,25 @@
-import { ArrowUpCircle, ChevronLeft, ChevronRight, Clock, Lock, Package, Tv, Users, Zap } from 'lucide-react';
+import { ArrowUpCircle, Check, Clock, Lock, Package, Play, Tv, Users, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { HARBORS } from '../../data/harbors';
-import { HarborConfig } from '../../types/game';
+import { HarborConfig, HarborProgress } from '../../types/game';
 import { formatDaysRemaining, MAX_HOLD_LEVEL, MAX_TOTAL_ADS_PER_DAY, UNLOCK_DISCOUNT_RATE } from '../../utils/economy';
+import { CoinDisc, ProgressBar, ScreenHeader } from '../ui';
+
+const HARBOR_ART: Record<number, string> = {
+  1: '/art/harbor-small.webp',
+  2: '/art/harbor-skull.webp',
+  3: '/art/harbor-tortuga.webp',
+  4: '/art/harbor-kraken.webp',
+  5: '/art/harbor-ghost.webp',
+  6: '/art/harbor-eldorado.webp',
+};
 
 interface HarborsTabProps {
   harbor: HarborConfig;
   nowMs: number;
   isUnlocked: boolean;
   unlockedHarborIds: number[];
+  harborProgress: Record<number, HarborProgress>;
   totalSpendableGold: number;
   crewCount: number;
   holdLevel: number;
@@ -24,7 +35,7 @@ interface HarborsTabProps {
     50: number;
     max: { quantity: number; cost: number };
   };
-  unlockDiscountActive: boolean;
+  unlockDiscountMapId: number | null;
   unlockDiscountExpiresAt: number | null;
   dailyAdCount: number;
   adCooldownSeconds: number;
@@ -34,6 +45,7 @@ interface HarborsTabProps {
   onWatchDiscountAd: (harborId: number) => Promise<{ ok: boolean; error?: string }>;
   onHireCrew: (quantity: 1 | 10 | 50 | 'max') => void;
   onUpgradeHold: () => void;
+  onGoHome: () => void;
 }
 
 export function HarborsTab({
@@ -41,6 +53,7 @@ export function HarborsTab({
   nowMs,
   isUnlocked,
   unlockedHarborIds,
+  harborProgress,
   totalSpendableGold,
   crewCount,
   holdLevel,
@@ -51,228 +64,252 @@ export function HarborsTab({
   isBoostActive,
   nextContractExpiresAt,
   bulkHireCosts,
-  unlockDiscountActive,
+  unlockDiscountMapId,
   unlockDiscountExpiresAt,
   dailyAdCount,
   adCooldownSeconds,
-  onSwitchHarbor,
   onSelectHarbor,
   onUnlockHarbor,
   onWatchDiscountAd,
   onHireCrew,
   onUpgradeHold,
+  onGoHome,
 }: HarborsTabProps) {
   const [discountFeedback, setDiscountFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [discountBusy, setDiscountBusy] = useState(false);
-  const previousHarbor = HARBORS.find((h) => h.level === harbor.level - 1);
-  const isPreviousUnlocked = !previousHarbor || unlockedHarborIds.includes(previousHarbor.id);
-  const discountedCost = Math.ceil(harbor.unlockCost * (1 - UNLOCK_DISCOUNT_RATE));
-  const discountLive =
-    unlockDiscountActive && unlockDiscountExpiresAt !== null && unlockDiscountExpiresAt > nowMs;
-  const effectiveUnlockCost = discountLive ? discountedCost : harbor.unlockCost;
-  const canUnlockCurrent = isPreviousUnlocked && totalSpendableGold >= effectiveUnlockCost;
-  const discountMinutesLeft = discountLive
-    ? Math.max(1, Math.ceil((unlockDiscountExpiresAt - nowMs) / 60000))
-    : 0;
+  const [discountBusyId, setDiscountBusyId] = useState<number | null>(null);
 
-  const handleDiscountAd = async () => {
-    if (discountBusy) return;
-    setDiscountBusy(true);
-    const res = await onWatchDiscountAd(harbor.id);
-    setDiscountBusy(false);
+  const handleDiscountAd = async (target: HarborConfig) => {
+    if (discountBusyId !== null) return;
+    setDiscountBusyId(target.id);
+    const res = await onWatchDiscountAd(target.id);
+    setDiscountBusyId(null);
+    const discounted = Math.ceil(target.unlockCost * (1 - UNLOCK_DISCOUNT_RATE));
     setDiscountFeedback(
       res.ok
-        ? { text: `20% off active for 10 minutes — unlock for ${discountedCost.toLocaleString()} Gold!` }
+        ? { text: `20% off active for 10 minutes — unlock ${target.name} for ${discounted.toLocaleString()} Gold!` }
         : { text: res.error ?? 'Ad was not completed, so no discount was applied', isError: true }
     );
     window.setTimeout(() => setDiscountFeedback(null), 4000);
   };
+
   const canUpgradeHold =
     isUnlocked && holdUpgradeCost !== null && totalSpendableGold >= holdUpgradeCost;
-  const canSlidePrev = harbor.level > 1;
-  const canSlideNext = harbor.level < harbor.totalLevels;
-
-  const mult = isBoostActive ? 2 : 1;
-  const dailyGold = crewCount * harbor.lootPerPiratePerDay * mult;
-  const dailyUsdt = (dailyGold / 50_000).toFixed(2);
   const remainingSlots = harbor.maxCrew - crewCount;
+  const activeDailyGold = crewCount * harbor.lootPerPiratePerDay * (isBoostActive ? 2 : 1);
 
   return (
-    <div className="space-y-2 max-h-[310px] overflow-y-auto pirate-scroll pr-0.5">
-      {/* Sequential Map Switcher */}
-      <div className="scroll-badge rounded-xl p-2 text-amber-950">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={!canSlidePrev}
-            aria-label="Previous harbor"
-            onClick={() => onSwitchHarbor(-1)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg wood-plank text-amber-100 active:scale-95 transition-transform cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-          >
-            <ChevronLeft className="h-4.5 w-4.5" strokeWidth={2.6} />
-          </button>
+    <div className="space-y-3 px-2.5 pb-3 pt-2">
+      <ScreenHeader
+        title="HARBORS & UPGRADES"
+        goldWord="& UPGRADES"
+        subtitle={`${harbor.name} (${harbor.level}/${harbor.totalLevels}) • ${activeDailyGold.toLocaleString()} Gold/day`}
+      />
 
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <img
-              src={harbor.shipImg}
-              loading="lazy"
-              decoding="async"
-              alt={harbor.shipName}
-              className="h-10 w-10 shrink-0 rounded-lg bg-sky-900/20 p-1 object-contain border border-amber-800/40"
-              draggable={false}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <p className="truncate font-display text-xs text-amber-950">
-                  {harbor.name} ({harbor.level}/{harbor.totalLevels})
-                </p>
-                {!isUnlocked && <Lock className="h-3 w-3 shrink-0 text-amber-800" />}
-                {isBoostActive && (
-                  <span className="flex items-center gap-0.5 rounded bg-emerald-600 px-1 py-0.5 text-[8px] font-black text-white">
-                    <Zap className="h-2.5 w-2.5" /> 2X
-                  </span>
-                )}
-              </div>
-              <p className="truncate text-[10px] font-extrabold text-amber-900/85">
-                {dailyGold.toLocaleString()} G/day (${dailyUsdt})
-              </p>
-            </div>
-          </div>
+      {discountFeedback && (
+        <p
+          className={`rounded-2xl px-3 py-2 text-center text-[11px] font-extrabold ${
+            discountFeedback.isError
+              ? 'border border-rose-400/50 bg-rose-950/70 text-rose-200'
+              : 'border border-emerald-400/50 bg-emerald-950/70 text-emerald-200'
+          }`}
+        >
+          {discountFeedback.text}
+        </p>
+      )}
 
-          <button
-            type="button"
-            disabled={!canSlideNext}
-            aria-label="Next harbor"
-            onClick={() => onSwitchHarbor(1)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg wood-plank text-amber-100 active:scale-95 transition-transform cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-          >
-            <ChevronRight className="h-4.5 w-4.5" strokeWidth={2.6} />
-          </button>
-        </div>
+      {/* Harbor cards */}
+      <div className="space-y-2.5">
+        {HARBORS.map((item, idx) => {
+          const itemUnlocked = unlockedHarborIds.includes(item.id);
+          const isActive = item.id === harbor.id;
+          const progress = harborProgress[item.id];
+          const itemCrew = progress?.crewCount ?? 0;
+          const itemDailyGold =
+            itemCrew * item.lootPerPiratePerDay * (isActive && isBoostActive ? 2 : 1);
+          const previous = HARBORS.find((h) => h.level === item.level - 1);
+          const prevUnlocked = !previous || unlockedHarborIds.includes(previous.id);
+          const discountedCost = Math.ceil(item.unlockCost * (1 - UNLOCK_DISCOUNT_RATE));
+          const discountLive =
+            unlockDiscountMapId === item.id &&
+            unlockDiscountExpiresAt !== null &&
+            unlockDiscountExpiresAt > nowMs;
+          const effectiveCost = discountLive ? discountedCost : item.unlockCost;
+          const canUnlock = prevUnlocked && totalSpendableGold >= effectiveCost;
+          const discountMinutesLeft = discountLive
+            ? Math.max(1, Math.ceil(((unlockDiscountExpiresAt ?? nowMs) - nowMs) / 60000))
+            : 0;
 
-        <div className="mt-1.5 grid grid-cols-6 gap-1">
-          {HARBORS.map((item, idx) => {
-            const active = item.id === harbor.id;
-            const itemUnlocked = unlockedHarborIds.includes(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-label={`Select Harbor ${item.level}: ${item.name}`}
-                onClick={() => onSelectHarbor(idx)}
-                className={`flex items-center justify-center gap-0.5 rounded-md py-1 font-display text-[10px] transition-all cursor-pointer active:scale-95 ${
-                  active
-                    ? 'wood-plank text-yellow-200 text-outline-dark'
-                    : 'bg-amber-950/15 text-amber-900 hover:bg-amber-950/25 border border-amber-800/25'
-                }`}
-              >
-                {!itemUnlocked && <Lock className="h-2.5 w-2.5 shrink-0 opacity-75" />}
-                <span>{item.level}/6</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {!isUnlocked && (
-          <>
-            <button
-              type="button"
-              disabled={!canUnlockCurrent}
-              onClick={() => onUnlockHarbor(harbor.id, discountLive)}
-              className="mt-2 w-full rounded-lg bg-gradient-to-b from-amber-400 to-amber-600 py-1.5 font-display text-xs text-amber-950 shadow disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          return (
+            <div
+              key={item.id}
+              className={`pf-card overflow-hidden rounded-3xl ${isActive ? 'ring-2 ring-amber-400/70' : ''}`}
             >
-              {!isPreviousUnlocked && previousHarbor
-                ? `OPEN ${previousHarbor.name} (${previousHarbor.level}/6) FIRST`
-                : discountLive
-                  ? `UNLOCK HARBOR — ${discountedCost.toLocaleString()} GOLD (20% OFF)`
-                  : `UNLOCK HARBOR — ${harbor.unlockCost.toLocaleString()} GOLD`}
-            </button>
-            {isPreviousUnlocked && !discountLive && (
-              <button
-                type="button"
-                disabled={
-                  discountBusy || dailyAdCount >= MAX_TOTAL_ADS_PER_DAY || adCooldownSeconds > 0
-                }
-                onClick={handleDiscountAd}
-                className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-cyan-300 to-sky-500 py-1.5 font-display text-[11px] text-slate-950 shadow active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <Tv className="h-3.5 w-3.5" />
-                {adCooldownSeconds > 0
-                  ? `AD COOLDOWN ${adCooldownSeconds}s`
-                  : `WATCH AD FOR 20% OFF — ${discountedCost.toLocaleString()} GOLD`}
-              </button>
-            )}
-            {discountLive && (
-              <p className="mt-1 text-center text-[10px] font-extrabold text-emerald-800">
-                20% discount active — {discountMinutesLeft} min left
-              </p>
-            )}
-            {discountFeedback && (
-              <p
-                className={`mt-1 text-center text-[10px] font-extrabold ${
-                  discountFeedback.isError ? 'text-rose-700' : 'text-emerald-800'
-                }`}
-              >
-                {discountFeedback.text}
-              </p>
-            )}
-          </>
-        )}
+              <div className="flex items-stretch gap-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectHarbor(idx)}
+                  className="relative w-[34%] shrink-0 cursor-pointer"
+                  aria-label={`Select ${item.name}`}
+                >
+                  <img
+                    src={HARBOR_ART[item.id]}
+                    alt={item.name}
+                    loading="lazy"
+                    decoding="async"
+                    className={`h-full min-h-[104px] w-full object-cover ${itemUnlocked ? '' : 'brightness-75 saturate-75'}`}
+                    draggable={false}
+                  />
+                  {!itemUnlocked && (
+                    <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-amber-400/70 bg-[#071a33]/85 text-amber-300">
+                      <Lock className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </button>
+
+                <div className="flex min-w-0 flex-1 flex-col justify-center px-3 py-2.5">
+                  <p className="flex items-center gap-1.5 truncate font-display text-[15px] text-white">
+                    {item.name}
+                    {isActive && isBoostActive && (
+                      <span className="flex items-center gap-0.5 rounded bg-emerald-600 px-1 py-0.5 text-[8px] font-black text-white">
+                        <Zap className="h-2.5 w-2.5" /> 2X
+                      </span>
+                    )}
+                  </p>
+
+                  {itemUnlocked ? (
+                    <>
+                      <p className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-sky-100/90 tabular-nums">
+                        <Users className="h-3.5 w-3.5 text-sky-300" />
+                        Crew {itemCrew}/{item.maxCrew}
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold text-amber-200 tabular-nums">
+                        <CoinDisc className="h-4 w-4" />+{itemDailyGold.toLocaleString()} Gold/day
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-sky-100/80">
+                      <Lock className="h-3.5 w-3.5" />
+                      Locked • up to {(item.maxCrew * item.lootPerPiratePerDay).toLocaleString()} Gold/day
+                    </p>
+                  )}
+
+                  <div className="mt-2">
+                    {itemUnlocked && isActive ? (
+                      <span className="btn-green inline-flex items-center gap-1 rounded-xl px-4 py-1.5 font-display text-[12px]">
+                        ACTIVE <Check className="h-4 w-4" strokeWidth={3.2} />
+                      </span>
+                    ) : itemUnlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectHarbor(idx);
+                          onGoHome();
+                        }}
+                        className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 font-display text-[12px] active:scale-95 transition-transform cursor-pointer"
+                      >
+                        PLAY <Play className="h-4 w-4" fill="currentColor" />
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!canUnlock}
+                          onClick={() => onUnlockHarbor(item.id, discountLive)}
+                          className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-display text-[12px] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {!prevUnlocked && previous
+                            ? `OPEN ${previous.name} FIRST`
+                            : `Unlock ${effectiveCost.toLocaleString()} G`}
+                        </button>
+                        {prevUnlocked && !discountLive && (
+                          <button
+                            type="button"
+                            disabled={
+                              discountBusyId !== null ||
+                              dailyAdCount >= MAX_TOTAL_ADS_PER_DAY ||
+                              adCooldownSeconds > 0
+                            }
+                            onClick={() => void handleDiscountAd(item)}
+                            className="btn-green inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[11px] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <Tv className="h-3.5 w-3.5" />
+                            {adCooldownSeconds > 0 ? `Ad in ${adCooldownSeconds}s` : '-20% with ad'}
+                          </button>
+                        )}
+                        {discountLive && (
+                          <span className="text-[10px] font-extrabold text-emerald-300">
+                            20% off • {discountMinutesLeft} min left
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Cargo Hold Upgrade Panel (Lv. 1..10, multiples of 25) */}
-      <div className="wood-plank rounded-xl p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 font-display text-xs text-amber-100 text-outline-dark">
-            <Package className="h-4 w-4 text-amber-300" />
-            HOLD Lv. {holdLevel} / {MAX_HOLD_LEVEL}
+      {/* Cargo Hold + Hire Crew for the selected harbor */}
+      <div className="pf-panel rounded-3xl p-3">
+        <div className="flex items-center gap-3">
+          <span className="pf-inset flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-amber-300">
+            <Package className="h-8 w-8" strokeWidth={2} />
           </span>
-          <span className="flex items-center gap-1 text-[10px] font-extrabold text-cyan-200">
-            <Clock className="h-3 w-3" />
-            {fillDurationHours !== null ? `Fills in ${fillDurationHours}h` : 'Hire crew to loot'}
-          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-display text-[14px] text-white">
+              CARGO HOLD{' '}
+              <span className="text-[11px] text-amber-300">
+                Level {holdLevel}/{MAX_HOLD_LEVEL}
+              </span>
+            </p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-bold text-sky-100/90 tabular-nums">
+              Capacity {holdCapacity.toLocaleString()}
+              {nextHoldCapacity !== null && (
+                <span className="text-emerald-300">→ {nextHoldCapacity.toLocaleString()}</span>
+              )}
+              <span className="ml-auto flex items-center gap-1 text-cyan-200">
+                <Clock className="h-3 w-3" />
+                {fillDurationHours !== null ? `Fills in ${fillDurationHours}h` : 'Hire crew to loot'}
+              </span>
+            </p>
+            <div className="mt-1.5">
+              <ProgressBar ratio={holdLevel / MAX_HOLD_LEVEL} className="h-2.5" />
+            </div>
+          </div>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-2">
-          <div className="text-[11px] font-bold text-amber-100/90 leading-tight">
-            <span>Cap: {holdCapacity.toLocaleString()}</span>
-            {nextHoldCapacity !== null && (
-              <span className="text-emerald-300"> → {nextHoldCapacity.toLocaleString()}</span>
-            )}
-          </div>
-
+        <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
             disabled={!canUpgradeHold}
             onClick={onUpgradeHold}
-            className="flex shrink-0 items-center gap-1 rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 px-3 py-1.5 font-display text-[11px] text-amber-950 shadow active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            className="btn-gold flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 font-display text-[13px] active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           >
-            <ArrowUpCircle className="h-3.5 w-3.5" />
+            <ArrowUpCircle className="h-4.5 w-4.5" />
             {!isUnlocked
               ? 'LOCKED'
               : holdUpgradeCost === null
-                ? 'MAX LVL'
-                : `UPGRADE • ${holdUpgradeCost.toLocaleString()} G`}
+                ? 'MAX LEVEL'
+                : `UPGRADE ${holdUpgradeCost.toLocaleString()} G`}
           </button>
-        </div>
-      </div>
-
-      {/* Progressive Crew Bulk Hiring (+1, +10, +50, MAX) + 90-day Contract Expiry */}
-      <div className="wood-plank rounded-xl p-2.5">
-        <div className="flex items-center justify-between gap-1">
-          <span className="flex items-center gap-1 font-display text-xs text-amber-100 text-outline-dark">
+          <div className="pf-inset flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-[11px] font-extrabold text-sky-100 tabular-nums">
             <Users className="h-4 w-4 text-sky-300" />
-            HIRE CREW ({crewCount} / {harbor.maxCrew})
-          </span>
-          <span className="text-[10px] font-extrabold text-amber-200/90">
+            Crew {crewCount}/{harbor.maxCrew}
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <p className="font-display text-[13px] text-white">HIRE CREW</p>
+          <p className="text-[10px] font-extrabold text-sky-100/80">
             {nextContractExpiresAt
               ? `90d Contract: ${formatDaysRemaining(nextContractExpiresAt, nowMs)}`
               : harbor.id === 1
                 ? '10 Starter Permanent'
                 : '90d Contract'}
-          </span>
+          </p>
         </div>
-
         <div className="mt-2 grid grid-cols-4 gap-1.5">
           {([1, 10, 50] as const).map((qty) => {
             const cost = bulkHireCosts[qty];
@@ -284,29 +321,26 @@ export function HarborsTab({
                 type="button"
                 disabled={disabled}
                 onClick={() => onHireCrew(qty)}
-                className="flex flex-col items-center justify-center rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-600 px-1 py-1.5 text-white shadow active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="btn-green flex flex-col items-center justify-center rounded-2xl px-1 py-2 active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
-                <span className="font-display text-xs leading-none text-outline-dark">+{qty}</span>
-                <span className="mt-0.5 text-[9px] font-extrabold leading-none text-emerald-50 tabular-nums">
+                <span className="font-display text-[13px] leading-none">+{qty}</span>
+                <span className="mt-0.5 text-[9px] font-extrabold leading-none tabular-nums">
                   {remainingSlots < qty ? 'FULL' : `${cost.toLocaleString()} G`}
                 </span>
               </button>
             );
           })}
-
           <button
             type="button"
             disabled={!isUnlocked || remainingSlots <= 0 || bulkHireCosts.max.quantity <= 0}
             onClick={() => onHireCrew('max')}
-            className="flex flex-col items-center justify-center rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 px-1 py-1.5 text-amber-950 shadow active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="btn-gold flex flex-col items-center justify-center rounded-2xl px-1 py-2 active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            <span className="font-display text-xs leading-none">
+            <span className="font-display text-[13px] leading-none">
               MAX{bulkHireCosts.max.quantity > 0 ? ` (${bulkHireCosts.max.quantity})` : ''}
             </span>
-            <span className="mt-0.5 text-[9px] font-extrabold leading-none text-amber-950 tabular-nums">
-              {bulkHireCosts.max.quantity > 0
-                ? `${bulkHireCosts.max.cost.toLocaleString()} G`
-                : '0 G'}
+            <span className="mt-0.5 text-[9px] font-extrabold leading-none tabular-nums">
+              {bulkHireCosts.max.quantity > 0 ? `${bulkHireCosts.max.cost.toLocaleString()} G` : '0 G'}
             </span>
           </button>
         </div>
