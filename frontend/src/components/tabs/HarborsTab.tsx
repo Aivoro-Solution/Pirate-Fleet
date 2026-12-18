@@ -186,11 +186,32 @@ export function HarborsTab({
                         <CoinDisc className="h-4 w-4" />+{itemDailyGold.toLocaleString('en-US')} Gold/day
                       </p>
                     </>
+                  ) : discountLive ? (
+                    <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-600/25 px-2.5 py-1.5 text-[11px] font-black text-emerald-200 tabular-nums">
+                      <Zap className="h-3.5 w-3.5" />
+                      20% OFF active • {discountMinutesLeft} min left
+                    </span>
                   ) : (
-                    <p className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-sky-100/80">
-                      <Lock className="h-3.5 w-3.5" />
-                      Locked • up to {(item.maxCrew * item.lootPerPiratePerDay).toLocaleString('en-US')} Gold/day
-                    </p>
+                    <button
+                      type="button"
+                      disabled={
+                        !prevUnlocked ||
+                        discountBusyId !== null ||
+                        dailyAdCount >= MAX_TOTAL_ADS_PER_DAY ||
+                        adCooldownSeconds > 0
+                      }
+                      onClick={() => void handleDiscountAd(item)}
+                      className="btn-green mt-1.5 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-display text-[11px] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Tv className="h-4 w-4" />
+                      {!prevUnlocked
+                        ? 'Watch Ad — 20% OFF Unlock'
+                        : discountBusyId === item.id
+                          ? 'Loading ad…'
+                          : adCooldownSeconds > 0
+                            ? `Ad in ${adCooldownSeconds}s`
+                            : 'Watch Ad — 20% OFF Unlock'}
+                    </button>
                   )}
 
                   <div className="mt-2">
@@ -217,30 +238,19 @@ export function HarborsTab({
                           onClick={() => onUnlockHarbor(item.id, discountLive)}
                           className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-display text-[12px] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
-                          {!prevUnlocked && previous
-                            ? `OPEN ${previous.name} FIRST`
-                            : `Unlock ${effectiveCost.toLocaleString('en-US')} G`}
+                          {!prevUnlocked && previous ? (
+                            `OPEN ${previous.name} FIRST`
+                          ) : discountLive ? (
+                            <>
+                              Unlock {effectiveCost.toLocaleString('en-US')} G
+                              <span className="text-[10px] font-extrabold line-through opacity-70">
+                                {item.unlockCost.toLocaleString('en-US')}
+                              </span>
+                            </>
+                          ) : (
+                            `Unlock ${effectiveCost.toLocaleString('en-US')} G`
+                          )}
                         </button>
-                        {prevUnlocked && !discountLive && (
-                          <button
-                            type="button"
-                            disabled={
-                              discountBusyId !== null ||
-                              dailyAdCount >= MAX_TOTAL_ADS_PER_DAY ||
-                              adCooldownSeconds > 0
-                            }
-                            onClick={() => void handleDiscountAd(item)}
-                            className="btn-green inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-display text-[11px] active:scale-95 transition-transform disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                          >
-                            <Tv className="h-3.5 w-3.5" />
-                            {adCooldownSeconds > 0 ? `Ad in ${adCooldownSeconds}s` : '-20% with ad'}
-                          </button>
-                        )}
-                        {discountLive && (
-                          <span className="text-[10px] font-extrabold text-emerald-300">
-                            20% off • {discountMinutesLeft} min left
-                          </span>
-                        )}
                       </div>
                     )}
                   </div>
