@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Copy,
+  QrCode,
   ShieldAlert,
   TriangleAlert,
   Wallet,
@@ -259,8 +260,8 @@ export function WalletTab({
       setFeedback({
         text:
           mode === 'deposit'
-            ? `Deposited $${parsedAmount} (${(parsedAmount * DEPOSIT_GOLD_PER_USDT).toLocaleString()} G)`
-            : `Withdrawal of $${parsedAmount} (${withdrawGoldCost.toLocaleString()} G) queued`,
+            ? `Deposited $${parsedAmount} (${(parsedAmount * DEPOSIT_GOLD_PER_USDT).toLocaleString('en-US')} G)`
+            : `Withdrawal of $${parsedAmount} (${withdrawGoldCost.toLocaleString('en-US')} G) queued`,
       });
     } else {
       setFeedback({ text: res.error ?? 'Transaction rejected', isError: true });
@@ -289,7 +290,7 @@ export function WalletTab({
         <div className="mt-1.5 flex items-baseline gap-2">
           <span className="flex items-center gap-2 font-display text-[28px] leading-none text-white text-outline-dark tabular-nums">
             <CoinDisc className="h-7 w-7" />
-            {Math.floor(goldBalance).toLocaleString()} G
+            {Math.floor(goldBalance).toLocaleString('en-US')} G
           </span>
           <span className="text-xs font-extrabold text-amber-200/90 tabular-nums">
             ≈ ${usdtEstimate}
@@ -358,8 +359,8 @@ export function WalletTab({
           <span>{mode === 'deposit' ? 'Top up your Gold' : 'Cash out your Gold'}</span>
           <span className="pf-inset rounded-full px-2.5 py-1 tabular-nums text-amber-200">
             {mode === 'deposit'
-              ? `$1 = ${DEPOSIT_GOLD_PER_USDT.toLocaleString()} G`
-              : `${WITHDRAW_GOLD_PER_USDT.toLocaleString()} G = $1`}
+              ? `$1 = ${DEPOSIT_GOLD_PER_USDT.toLocaleString('en-US')} G`
+              : `${WITHDRAW_GOLD_PER_USDT.toLocaleString('en-US')} G = $1`}
           </span>
         </div>
 
@@ -466,17 +467,22 @@ export function WalletTab({
                     <QRCodeSVG value={depositAddress} size={124} />
                   </div>
                 ) : (
-                  <div className="flex h-[140px] w-[140px] items-center justify-center rounded-2xl bg-white/10 text-center text-[10px] font-bold text-sky-100/70">
-                    {addressLoading ? 'Loading...' : 'QR'}
+                  <div className="flex w-full max-w-[260px] flex-col items-center gap-1.5 rounded-2xl border border-dashed border-amber-400/40 bg-[#0a2547]/60 px-4 py-5 text-center">
+                    <QrCode className="h-10 w-10 text-amber-300/80" strokeWidth={1.6} />
+                    <p className="font-display text-[12px] leading-snug text-white">
+                      {addressLoading
+                        ? 'Loading your deposit address...'
+                        : 'Open in Telegram to get your deposit address'}
+                    </p>
+                    {!addressLoading && (
+                      <p className="text-[10px] font-bold leading-snug text-sky-100/70">
+                        Your personal QR code and address appear here inside the Telegram app.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
-              {addressLoading && (
-                <p className="mt-2 text-center text-[11px] font-bold text-sky-100/80">
-                  Loading your deposit address...
-                </p>
-              )}
-              {addressError && (
+              {addressError && !/telegram/i.test(addressError) && (
                 <p className="mt-2 text-center text-[11px] font-bold text-rose-300">
                   {addressError}
                 </p>
@@ -597,7 +603,7 @@ export function WalletTab({
                           </p>
                           <p className="text-[10px] font-bold text-sky-200/75 tabular-nums">
                             {d.status === 'Completed'
-                              ? `+${Math.floor(d.gold_credited).toLocaleString()} G`
+                              ? `+${Math.floor(d.gold_credited).toLocaleString('en-US')} G`
                               : d.status === 'Rejected'
                                 ? 'No Gold credited'
                                 : 'Gold not credited yet'}
@@ -718,15 +724,15 @@ export function WalletTab({
               </div>
               <p className="mt-1.5 text-[11px] font-bold text-sky-100/85 tabular-nums">
                 {parsedAmount > 0
-                  ? `$${parsedAmount} = ${withdrawGoldCost.toLocaleString()} G will be deducted`
-                  : `Enter an amount — ${WITHDRAW_GOLD_PER_USDT.toLocaleString()} G = $1`}
+                  ? `$${parsedAmount} = ${withdrawGoldCost.toLocaleString('en-US')} G will be deducted`
+                  : `Enter an amount — ${WITHDRAW_GOLD_PER_USDT.toLocaleString('en-US')} G = $1`}
               </p>
             </div>
 
             <ul className="pf-inset space-y-1.5 rounded-2xl px-3 py-2.5 text-[10px] font-bold text-sky-100/85 tabular-nums">
               <li className="flex items-center justify-between">
                 <span>Minimum withdrawal</span>
-                <span>{`$1 (${WITHDRAW_GOLD_PER_USDT.toLocaleString()} G)`}</span>
+                <span>{`$1 (${WITHDRAW_GOLD_PER_USDT.toLocaleString('en-US')} G)`}</span>
               </li>
               <li className="flex items-center justify-between">
                 <span>Network fee</span>
@@ -763,7 +769,7 @@ export function WalletTab({
               <ArrowUpRight className="h-4.5 w-4.5" />
               {isCooldownActive
                 ? `COOLDOWN ${formatCooldownHMS(withdrawCooldownSeconds)}`
-                : `WITHDRAW (${withdrawGoldCost.toLocaleString()} G)`}
+                : `WITHDRAW (${withdrawGoldCost.toLocaleString('en-US')} G)`}
             </button>
 
             {/* Withdrawal History */}
@@ -798,7 +804,7 @@ export function WalletTab({
                           </p>
                           <p className="text-[10px] font-bold text-sky-200/75 tabular-nums">
                             {w.status === 'Rejected'
-                              ? `${Math.floor(w.gold_deducted).toLocaleString()} G returned`
+                              ? `${Math.floor(w.gold_deducted).toLocaleString('en-US')} G returned`
                               : `Fee $${w.fee_usd.toFixed(2)} • Received $${w.net_received_usd.toFixed(2)}`}
                           </p>
                         </div>
