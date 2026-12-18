@@ -46,7 +46,7 @@ export interface TranslationBundle {
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationBundle> = {
   en: {
-    tabs: { harbors: 'Harbors', quests: 'Quests', wallet: 'Wallet', crew: 'Crew' },
+    tabs: { harbors: 'Harbor', quests: 'Quests', wallet: 'Wallet', crew: 'Crew' },
     tabTitles: {
       harbors: 'HARBORS & UPGRADES',
       quests: 'QUESTS & REWARDS',
