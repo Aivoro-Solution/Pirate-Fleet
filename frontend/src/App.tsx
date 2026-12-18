@@ -172,7 +172,12 @@ export function App() {
             state.unlockDiscountExpiresAt !== null &&
             state.unlockDiscountExpiresAt > nowMs
           }
+          unlockDiscountExpiresAt={state.unlockDiscountExpiresAt}
+          nowMs={nowMs}
+          dailyAdCount={state.dailyAdCount}
+          adCooldownSeconds={adCooldownSeconds}
           onUnlock={unlockHarbor}
+          onWatchDiscountAd={(harborId) => watchRewardedAd('unlock_discount', harborId)}
         />
 
         {/* Top HUD */}
