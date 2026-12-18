@@ -14,10 +14,10 @@ export function initTelegramApp(): TelegramUserContext {
     WebApp.ready();
     WebApp.expand();
     if (typeof WebApp.setHeaderColor === 'function') {
-      WebApp.setHeaderColor('#0c2131');
+      WebApp.setHeaderColor('#071a33');
     }
     if (typeof WebApp.setBackgroundColor === 'function') {
-      WebApp.setBackgroundColor('#081926');
+      WebApp.setBackgroundColor('#050f22');
     }
 
     const user = WebApp.initDataUnsafe?.user;
