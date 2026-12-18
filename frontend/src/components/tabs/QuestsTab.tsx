@@ -74,7 +74,7 @@ function formatQuestProgress(quest: QuestItem): string {
   if (quest.unit === 'usd') {
     return `$${progress.toFixed(2)} / $${quest.target}`;
   }
-  return `${progress.toLocaleString()} / ${quest.target.toLocaleString()}`;
+  return `${progress.toLocaleString('en-US')} / ${quest.target.toLocaleString('en-US')}`;
 }
 
 export function QuestsTab({
@@ -127,7 +127,7 @@ export function QuestsTab({
       const messages: Partial<Record<AdPlacement, string>> = {
         treasure: `+${TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`,
         extra_treasure: `+${EXTRA_TREASURE_AD_REWARD_GOLD} Upgrade Gold credited!`,
-        daily_bonus: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()} Upgrade Gold credited!`,
+        daily_bonus: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString('en-US')} Upgrade Gold credited!`,
         boost: `2x Mining Boost active on ${activeHarbor.name} for 1h!`,
         free_crew: `+${FREE_CREW_AD_CREW} free crew on ${activeHarbor.name} for 1h!`,
         hold_fill:
@@ -264,7 +264,7 @@ export function QuestsTab({
         <div className="mt-2.5 grid grid-cols-3 gap-2">
           {renderAdCard({
             title: 'Treasure Ad',
-            reward: `+${TREASURE_AD_REWARD_GOLD.toLocaleString()}`,
+            reward: `+${TREASURE_AD_REWARD_GOLD.toLocaleString('en-US')}`,
             sub: `${dailyTreasureAdCount}/${MAX_TREASURE_ADS_PER_DAY} today`,
             icon: <img src="/assets/chest.webp" alt="" aria-hidden="true" className="h-10 w-10 object-contain" draggable={false} />,
             disabled: maxAdsReached || onCooldown || dailyTreasureAdCount >= MAX_TREASURE_ADS_PER_DAY,
@@ -272,7 +272,7 @@ export function QuestsTab({
           })}
           {renderAdCard({
             title: 'Daily Bonus',
-            reward: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString()}`,
+            reward: `+${DAILY_BONUS_AD_REWARD_GOLD.toLocaleString('en-US')}`,
             sub: `${dailyBonusAdCount}/${MAX_DAILY_BONUS_ADS_PER_DAY} today`,
             icon: <Gift className="h-9 w-9 text-amber-300" />,
             disabled: maxAdsReached || onCooldown || dailyBonusAdCount >= MAX_DAILY_BONUS_ADS_PER_DAY,
@@ -320,7 +320,7 @@ export function QuestsTab({
           })}
           {renderAdCard({
             title: 'Extra Treasure',
-            reward: `+${EXTRA_TREASURE_AD_REWARD_GOLD.toLocaleString()}`,
+            reward: `+${EXTRA_TREASURE_AD_REWARD_GOLD.toLocaleString('en-US')}`,
             sub:
               dailyTreasureAdCount < MAX_TREASURE_ADS_PER_DAY
                 ? `After ${MAX_TREASURE_ADS_PER_DAY} Treasure Ads`
