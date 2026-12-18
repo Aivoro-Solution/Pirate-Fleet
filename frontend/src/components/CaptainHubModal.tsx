@@ -149,20 +149,20 @@ export function CaptainHubModal({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 px-3 py-4 backdrop-blur-xs"
+      className="absolute inset-0 z-50 flex items-center justify-center bg-black/75 px-3 py-4 backdrop-blur-xs"
     >
       <motion.div
         initial={{ scale: 0.94, y: 16 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.94, y: 12 }}
         transition={{ duration: 0.2 }}
-        className="wood-plank-dark flex max-h-full w-full flex-col rounded-2xl p-3 shadow-2xl"
+        className="pf-panel flex max-h-full w-full flex-col rounded-3xl p-3 shadow-2xl"
       >
         {/* Header */}
-        <div className="mb-2 flex items-center justify-between border-b border-amber-700/45 pb-2">
+        <div className="mb-2 flex items-center justify-between border-b border-amber-400/35 pb-2">
           <div className="flex items-center gap-2">
             <Crown className="h-4.5 w-4.5 text-yellow-300" />
-            <h2 className="font-display text-sm tracking-wide text-amber-100 text-outline-dark">
+            <h2 className="font-display text-[15px] tracking-wide text-white text-outline-dark">
               {t.menu.title}
             </h2>
           </div>
@@ -170,14 +170,14 @@ export function CaptainHubModal({
             type="button"
             aria-label="Close captain menu"
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-950/75 text-amber-200 hover:text-white cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center pf-pill rounded-full text-sky-100 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* 5 Sub-Tabs */}
-        <div className="mb-2.5 grid grid-cols-5 gap-1 rounded-xl bg-amber-950/60 p-1 border border-amber-800/40">
+        <div className="mb-2.5 grid grid-cols-5 gap-1 pf-inset rounded-2xl p-1">
           {SECTIONS.map(({ id, label, Icon }) => {
             const active = section === id;
             return (
@@ -187,8 +187,8 @@ export function CaptainHubModal({
                 onClick={() => setSection(id)}
                 className={`flex flex-col items-center justify-center rounded-lg py-1.5 transition-all cursor-pointer ${
                   active
-                    ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-amber-950 shadow'
-                    : 'text-amber-100/80 hover:bg-amber-900/40'
+                    ? 'btn-gold shadow'
+                    : 'text-sky-100/80 hover:bg-white/5'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" strokeWidth={2.4} />
@@ -204,58 +204,58 @@ export function CaptainHubModal({
         <div className="flex-1 overflow-y-auto pirate-scroll pr-0.5 space-y-2.5 max-h-[430px]">
           {section === 'profile' && (
             <div className="space-y-2.5">
-              <div className="wood-plank flex items-center gap-3 rounded-xl p-3">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-600 border-2 border-amber-950 shadow-md">
-                  <Anchor className="h-6 w-6 text-amber-950" strokeWidth={2.5} />
+              <div className="pf-card flex items-center gap-3 rounded-3xl p-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-amber-400 bg-[#0a2547] shadow-md">
+                  <Anchor className="h-6 w-6 text-amber-300" strokeWidth={2.5} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-base text-amber-100 text-outline-dark">
+                  <p className="truncate font-display text-base text-white text-outline-dark">
                     {tgUser.firstName} {tgUser.username ? `(@${tgUser.username})` : ''}
                   </p>
                   <p className="text-[11px] font-extrabold text-yellow-300">
                     {pirateRank} • Global Rank {myRankLabel}
                   </p>
-                  <p className="text-[10px] font-bold text-amber-200/80">
+                  <p className="text-[10px] font-bold text-sky-200/80">
                     TG ID: {tgUser.id} • {tgUser.isTelegramEnv ? 'Telegram Mini App' : 'Web Preview'}
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="scroll-badge rounded-xl p-2.5 text-amber-950">
-                  <p className="text-[10px] font-extrabold uppercase text-amber-900/75">Main Gold</p>
+                <div className="pf-inset rounded-2xl p-2.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase text-sky-200/75">Main Gold</p>
                   <p className="font-display text-sm tabular-nums">
                     {goldBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} G
                   </p>
                 </div>
-                <div className="scroll-badge rounded-xl p-2.5 text-amber-950">
-                  <p className="text-[10px] font-extrabold uppercase text-amber-900/75">
+                <div className="pf-inset rounded-2xl p-2.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase text-sky-200/75">
                     Upgrade Gold
                   </p>
-                  <p className="font-display text-sm tabular-nums text-cyan-900">
+                  <p className="font-display text-sm tabular-nums text-cyan-200">
                     {upgradeGoldBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} G
                   </p>
                 </div>
-                <div className="scroll-badge rounded-xl p-2.5 text-amber-950">
-                  <p className="text-[10px] font-extrabold uppercase text-amber-900/75">
+                <div className="pf-inset rounded-2xl p-2.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase text-sky-200/75">
                     Harbors Unlocked
                   </p>
                   <p className="font-display text-sm">{unlockedCount} / 6</p>
                 </div>
-                <div className="scroll-badge rounded-xl p-2.5 text-amber-950">
-                  <p className="text-[10px] font-extrabold uppercase text-amber-900/75">
+                <div className="pf-inset rounded-2xl p-2.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase text-sky-200/75">
                     Daily Withdraw Cap
                   </p>
                   <p className="font-display text-sm">${dailyWithdrawLimitUsd} USDT / day</p>
                 </div>
-                <div className="scroll-badge rounded-xl p-2.5 text-amber-950">
-                  <p className="text-[10px] font-extrabold uppercase text-amber-900/75">
+                <div className="pf-inset rounded-2xl p-2.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase text-sky-200/75">
                     Fleet Mining Rate
                   </p>
                   <p className="font-display text-sm">+{totalHourlyGoldRate.toFixed(2)} G/hr</p>
                 </div>
-                <div className="scroll-badge rounded-xl p-2.5 text-amber-950">
-                  <p className="text-[10px] font-extrabold uppercase text-amber-900/75">
+                <div className="pf-inset rounded-2xl p-2.5 text-white">
+                  <p className="text-[10px] font-extrabold uppercase text-sky-200/75">
                     Partner / Claims
                   </p>
                   <p className="font-display text-sm">
@@ -268,8 +268,8 @@ export function CaptainHubModal({
 
           {section === 'ranking' && (
             <div className="space-y-2">
-              <div className="wood-plank flex items-center justify-between rounded-xl px-3 py-2">
-                <span className="font-display text-xs text-amber-100 text-outline-dark">
+              <div className="pf-card flex items-center justify-between rounded-2xl px-3 py-2">
+                <span className="font-display text-xs text-white text-outline-dark">
                   YOUR LIVE FLEET RANK
                 </span>
                 <span className="font-display text-sm text-yellow-300 text-outline-gold">
@@ -279,7 +279,7 @@ export function CaptainHubModal({
 
               <div className="space-y-1.5">
                 {leaderboard.length === 0 && (
-                  <div className="wood-plank rounded-xl px-3 py-3 text-center text-[11px] font-bold text-amber-100/85">
+                  <div className="pf-card rounded-2xl px-3 py-3 text-center text-[11px] font-bold text-sky-100/85">
                     {leaderboardLoading
                       ? 'Loading live rankings...'
                       : leaderboardFailed || !isBackendConnected
@@ -292,8 +292,8 @@ export function CaptainHubModal({
                     key={row.id}
                     className={`flex items-center justify-between rounded-xl px-2.5 py-2 text-xs ${
                       row.isMe
-                        ? 'scroll-badge text-amber-950 ring-2 ring-yellow-300'
-                        : 'wood-plank text-amber-100'
+                        ? 'pf-card text-white ring-2 ring-amber-400/80'
+                        : 'pf-inset text-sky-50'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -305,7 +305,7 @@ export function CaptainHubModal({
                               ? 'bg-slate-300 text-slate-900'
                               : row.rank === 3
                                 ? 'bg-amber-600 text-white'
-                                : 'bg-amber-950/60 text-amber-200'
+                                : 'bg-[#0a2547] text-amber-200 border border-amber-400/40'
                         }`}
                       >
                         {row.rank}
@@ -316,7 +316,7 @@ export function CaptainHubModal({
                         </p>
                         <p
                           className={`text-[10px] font-bold ${
-                            row.isMe ? 'text-amber-900/80' : 'text-amber-200/75'
+                            row.isMe ? 'text-sky-200/85' : 'text-sky-200/70'
                           }`}
                         >
                           {row.unlocked}/6 Harbors • {row.claims} Claims
@@ -325,7 +325,7 @@ export function CaptainHubModal({
                     </div>
                     <span
                       className={`font-display text-xs tabular-nums shrink-0 ${
-                        row.isMe ? 'text-amber-950' : 'text-yellow-300 text-outline-dark'
+                        'text-amber-300'
                       }`}
                     >
                       {row.totalGold.toLocaleString()} G
@@ -338,8 +338,8 @@ export function CaptainHubModal({
 
           {section === 'contacts' && (
             <div className="space-y-2.5">
-              <div className="scroll-badge rounded-xl p-2.5 text-amber-950 space-y-2">
-                <p className="font-display text-xs text-amber-950">OFFICIAL CHANNELS & SUPPORT</p>
+              <div className="pf-inset rounded-2xl p-2.5 text-white space-y-2">
+                <p className="font-display text-[13px] text-white">OFFICIAL CHANNELS & SUPPORT</p>
                 {[
                   { key: 'bot', label: 'Game Bot', value: '@piratefleetx_bot', url: 'https://t.me/piratefleetx_bot', button: 'OPEN BOT' },
                   { key: 'support', label: '24/7 Support Desk', value: '@PirateFleetSupport', url: 'https://t.me/PirateFleetSupport', button: 'OPEN SUPPORT' },
@@ -349,22 +349,22 @@ export function CaptainHubModal({
                     key={item.key}
                     type="button"
                     onClick={() => openTelegramUrl(item.url)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-amber-950/10 px-2.5 py-1.5 border border-amber-800/25 text-left active:scale-[0.98] cursor-pointer"
+                    className="flex w-full items-center justify-between gap-2 pf-inset rounded-2xl px-2.5 py-2 text-left active:scale-[0.98] cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <p className="text-[10px] font-extrabold text-amber-900/75">{item.label}</p>
-                      <p className="truncate font-mono text-[11px] font-bold text-amber-950">
+                      <p className="text-[10px] font-extrabold text-sky-200/75">{item.label}</p>
+                      <p className="truncate font-mono text-[11px] font-bold text-white">
                         {item.value}
                       </p>
                     </div>
-                    <span className="flex shrink-0 items-center gap-1 rounded-md bg-gradient-to-b from-cyan-400 to-cyan-600 px-2 py-1 text-[10px] font-bold text-white">
+                    <span className="flex shrink-0 items-center gap-1 rounded-md btn-blue rounded-xl px-2.5 py-1.5 text-[10px] font-bold text-white">
                       {item.button}
                     </span>
                   </button>
                 ))}
               </div>
 
-              <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-amber-100/80">
+              <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-sky-100/80">
                 {[
                   { label: 'Terms', url: '/terms' },
                   { label: 'Privacy', url: '/privacy' },
@@ -377,7 +377,7 @@ export function CaptainHubModal({
                       href={link.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="underline decoration-amber-100/40 underline-offset-2 active:scale-95"
+                      className="underline decoration-sky-200/40 underline-offset-2 active:scale-95"
                     >
                       {link.label}
                     </a>
@@ -385,15 +385,15 @@ export function CaptainHubModal({
                 ))}
               </div>
 
-              <div className="wood-plank rounded-xl p-2.5 space-y-2">
-                <p className="flex items-center gap-1.5 font-display text-xs text-amber-100 text-outline-dark">
+              <div className="pf-card rounded-3xl p-3 space-y-2">
+                <p className="flex items-center gap-1.5 font-display text-xs text-white text-outline-dark">
                   <MessageSquare className="h-3.5 w-3.5 text-cyan-300" />
                   CONTACT SUPPORT
                 </p>
                 <select
                   value={supportTopic}
                   onChange={(e) => setSupportTopic(e.target.value)}
-                  className="w-full rounded-lg border border-amber-900 bg-amber-950/75 px-2.5 py-1.5 text-xs font-bold text-amber-100 outline-none"
+                  className="w-full rounded-lg pf-inset px-2.5 py-2 text-xs font-bold text-white outline-none"
                 >
                   <option>Deposit / Withdraw</option>
                   <option>Ad Rewards</option>
@@ -405,12 +405,12 @@ export function CaptainHubModal({
                   value={supportMsg}
                   onChange={(e) => setSupportMsg(e.target.value)}
                   placeholder="Describe your issue (include TX hash if wallet related)..."
-                  className="w-full rounded-lg border border-amber-900 bg-amber-950/75 px-2.5 py-1.5 text-xs text-amber-100 placeholder:text-amber-200/45 outline-none resize-none"
+                  className="w-full rounded-lg pf-inset px-2.5 py-2 text-xs text-white placeholder:text-sky-200/45 outline-none resize-none"
                 />
                 <button
                   type="button"
                   onClick={handleSendSupport}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-b from-emerald-400 to-emerald-600 py-1.5 font-display text-xs text-white text-outline-dark shadow active:scale-95 cursor-pointer"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg btn-green py-2 font-display text-[13px] active:scale-95 cursor-pointer"
                 >
                   <Send className="h-3.5 w-3.5" />
                   SEND MESSAGE
@@ -426,7 +426,7 @@ export function CaptainHubModal({
 
           {section === 'language' && (
             <div className="space-y-2">
-              <p className="text-[11px] font-bold text-amber-100/85 px-1">
+              <p className="text-[11px] font-bold text-sky-100/85 px-1">
                 Select your preferred game interface language:
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -439,21 +439,21 @@ export function CaptainHubModal({
                       onClick={() => onChangeLanguage(opt.code)}
                       className={`flex items-center justify-between rounded-xl p-3 text-left transition-all cursor-pointer active:scale-95 ${
                         selected
-                          ? 'scroll-badge text-amber-950 ring-2 ring-yellow-300'
-                          : 'wood-plank text-amber-100'
+                          ? 'pf-card text-white ring-2 ring-amber-400/80'
+                          : 'pf-inset text-sky-50'
                       }`}
                     >
                       <div>
                         <p className="font-display text-sm">{opt.native}</p>
                         <p
                           className={`text-[10px] font-bold ${
-                            selected ? 'text-amber-900/80' : 'text-amber-200/75'
+                            'text-sky-200/75'
                           }`}
                         >
                           {opt.label}
                         </p>
                       </div>
-                      {selected && <Check className="h-4 w-4 text-emerald-700" strokeWidth={3} />}
+                      {selected && <Check className="h-4 w-4 text-emerald-300" strokeWidth={3} />}
                     </button>
                   );
                 })}
@@ -487,13 +487,13 @@ export function CaptainHubModal({
               ].map((card) => (
                 <div
                   key={card.title}
-                  className="scroll-badge rounded-xl p-2.5 text-amber-950 space-y-1"
+                  className="pf-inset rounded-2xl p-2.5 text-white space-y-1"
                 >
-                  <p className="flex items-center gap-1 font-display text-xs text-amber-950">
-                    <ShieldCheck className="h-3.5 w-3.5 text-amber-800 shrink-0" />
+                  <p className="flex items-center gap-1 font-display text-[13px] text-white">
+                    <ShieldCheck className="h-3.5 w-3.5 text-amber-300 shrink-0" />
                     {card.title}
                   </p>
-                  <p className="text-[11px] font-semibold leading-snug text-amber-900/90">
+                  <p className="text-[11px] font-semibold leading-snug text-sky-100/85">
                     {card.body}
                   </p>
                 </div>
