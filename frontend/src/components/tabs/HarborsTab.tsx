@@ -86,7 +86,7 @@ export function HarborsTab({
     const discounted = Math.ceil(target.unlockCost * (1 - UNLOCK_DISCOUNT_RATE));
     setDiscountFeedback(
       res.ok
-        ? { text: `20% off active for 10 minutes — unlock ${target.name} for ${discounted.toLocaleString()} Gold!` }
+        ? { text: `20% off active for 10 minutes — unlock ${target.name} for ${discounted.toLocaleString('en-US')} Gold!` }
         : { text: res.error ?? 'Ad was not completed, so no discount was applied', isError: true }
     );
     window.setTimeout(() => setDiscountFeedback(null), 4000);
@@ -102,7 +102,7 @@ export function HarborsTab({
       <ScreenHeader
         title="HARBORS & UPGRADES"
         goldWord="& UPGRADES"
-        subtitle={`${harbor.name} (${harbor.level}/${harbor.totalLevels}) • ${activeDailyGold.toLocaleString()} Gold/day`}
+        subtitle={`${harbor.name} (${harbor.level}/${harbor.totalLevels}) • ${activeDailyGold.toLocaleString('en-US')} Gold/day`}
       />
 
       {discountFeedback && (
@@ -183,13 +183,13 @@ export function HarborsTab({
                         Crew {itemCrew}/{item.maxCrew}
                       </p>
                       <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-extrabold text-amber-200 tabular-nums">
-                        <CoinDisc className="h-4 w-4" />+{itemDailyGold.toLocaleString()} Gold/day
+                        <CoinDisc className="h-4 w-4" />+{itemDailyGold.toLocaleString('en-US')} Gold/day
                       </p>
                     </>
                   ) : (
                     <p className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-sky-100/80">
                       <Lock className="h-3.5 w-3.5" />
-                      Locked • up to {(item.maxCrew * item.lootPerPiratePerDay).toLocaleString()} Gold/day
+                      Locked • up to {(item.maxCrew * item.lootPerPiratePerDay).toLocaleString('en-US')} Gold/day
                     </p>
                   )}
 
@@ -219,7 +219,7 @@ export function HarborsTab({
                         >
                           {!prevUnlocked && previous
                             ? `OPEN ${previous.name} FIRST`
-                            : `Unlock ${effectiveCost.toLocaleString()} G`}
+                            : `Unlock ${effectiveCost.toLocaleString('en-US')} G`}
                         </button>
                         {prevUnlocked && !discountLive && (
                           <button
@@ -265,9 +265,9 @@ export function HarborsTab({
               </span>
             </p>
             <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-bold text-sky-100/90 tabular-nums">
-              Capacity {holdCapacity.toLocaleString()}
+              Capacity {holdCapacity.toLocaleString('en-US')}
               {nextHoldCapacity !== null && (
-                <span className="text-emerald-300">→ {nextHoldCapacity.toLocaleString()}</span>
+                <span className="text-emerald-300">→ {nextHoldCapacity.toLocaleString('en-US')}</span>
               )}
               <span className="ml-auto flex items-center gap-1 text-cyan-200">
                 <Clock className="h-3 w-3" />
@@ -292,7 +292,7 @@ export function HarborsTab({
               ? 'LOCKED'
               : holdUpgradeCost === null
                 ? 'MAX LEVEL'
-                : `UPGRADE ${holdUpgradeCost.toLocaleString()} G`}
+                : `UPGRADE ${holdUpgradeCost.toLocaleString('en-US')} G`}
           </button>
           <div className="pf-inset flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-[11px] font-extrabold text-sky-100 tabular-nums">
             <Users className="h-4 w-4 text-sky-300" />
@@ -325,7 +325,7 @@ export function HarborsTab({
               >
                 <span className="font-display text-[13px] leading-none">+{qty}</span>
                 <span className="mt-0.5 text-[9px] font-extrabold leading-none tabular-nums">
-                  {remainingSlots < qty ? 'FULL' : `${cost.toLocaleString()} G`}
+                  {remainingSlots < qty ? 'FULL' : `${cost.toLocaleString('en-US')} G`}
                 </span>
               </button>
             );
@@ -340,7 +340,7 @@ export function HarborsTab({
               MAX{bulkHireCosts.max.quantity > 0 ? ` (${bulkHireCosts.max.quantity})` : ''}
             </span>
             <span className="mt-0.5 text-[9px] font-extrabold leading-none tabular-nums">
-              {bulkHireCosts.max.quantity > 0 ? `${bulkHireCosts.max.cost.toLocaleString()} G` : '0 G'}
+              {bulkHireCosts.max.quantity > 0 ? `${bulkHireCosts.max.cost.toLocaleString('en-US')} G` : '0 G'}
             </span>
           </button>
         </div>
