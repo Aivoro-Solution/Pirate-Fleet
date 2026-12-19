@@ -222,3 +222,40 @@
   background: rgba(245, 185, 33, 0.55);
   border-radius: 9999px;
 }
+
+/* Weather overlay animations */
+@keyframes pf-rain-fall {
+  0% { transform: translate3d(0, -12vh, 0); }
+  100% { transform: translate3d(-4vh, 105vh, 0); }
+}
+.pf-rain {
+  animation-name: pf-rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes pf-cloud-drift {
+  0% { transform: translate3d(-55%, 0, 0); }
+  100% { transform: translate3d(230%, 0, 0); }
+}
+.pf-cloud {
+  left: 0;
+  animation-name: pf-cloud-drift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes pf-star-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+.pf-star {
+  animation: pf-star-twinkle 2.6s ease-in-out infinite;
+}
+@keyframes pf-lightning-flash {
+  0%, 88%, 92%, 100% { opacity: 0; }
+  89%, 91% { opacity: 0.35; }
+  90% { opacity: 0.08; }
+}
+.pf-lightning {
+  opacity: 0;
+  animation: pf-lightning-flash 7s linear infinite;
+}
