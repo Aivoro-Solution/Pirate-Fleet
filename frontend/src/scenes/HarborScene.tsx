@@ -55,6 +55,7 @@ export function HarborScene({
   unlockedHarborIds,
   goldBalance,
   holdPercent,
+  showSlideControls = true,
   onSwitchHarbor,
   unlockDiscountActive = false,
   unlockDiscountExpiresAt = null,
