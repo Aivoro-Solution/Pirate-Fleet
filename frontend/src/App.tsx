@@ -13,7 +13,13 @@ import { useBackgroundMusic } from './hooks/useBackgroundMusic';
 import { usePirateGame } from './hooks/usePirateGame';
 import { HarborScene } from './scenes/HarborScene';
 import { currentWeather } from './scenes/WeatherOverlay';
-import { playSfx, refreshAmbienceForMute, stopWeatherAmbience } from './services/sound';
+import {
+  isSfxMuted,
+  playSfx,
+  refreshAmbienceForMute,
+  setSfxMuted,
+  stopWeatherAmbience,
+} from './services/sound';
 import {
   initTelegramApp,
   TelegramUserContext,
@@ -42,6 +48,14 @@ export function App() {
   const [menuSection, setMenuSection] = useState<CaptainMenuSection | null>(null);
   const [language, setLanguage] = useState<AppLanguage>(getInitialLanguage);
   const { isMuted: isMusicMuted, isPlaying: isMusicPlaying, toggleMusic } = useBackgroundMusic();
+  const [sfxMuted, setSfxMutedState] = useState<boolean>(() => isSfxMuted());
+
+  const toggleSfx = () => {
+    const next = !sfxMuted;
+    setSfxMuted(next);
+    setSfxMutedState(next);
+    if (!next) playSfx('quest');
+  };
 
   // Weather ambience follows the 15-minute weather rotation and the mute toggle.
   useEffect(() => {
@@ -245,6 +259,10 @@ export function App() {
               totalHourlyGoldRate={totalHourlyGoldRate}
               language={language}
               t={t}
+              isMusicMuted={isMusicMuted}
+              onToggleMusic={toggleMusic}
+              isSfxMuted={sfxMuted}
+              onToggleSfx={toggleSfx}
               onChangeLanguage={handleChangeLanguage}
               onClose={() => setMenuSection(null)}
             />
