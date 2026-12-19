@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Cloud, CloudLightning, CloudRain, Moon, Sun, Sunset } from 'lucide-react';
 
 const WEATHER_LABEL: Record<WeatherKind, { text: string; Icon: typeof Sun }> = {
@@ -24,15 +24,20 @@ const WEATHER_ROTATION: WeatherKind[] = [
 ];
 
 /**
- * Weather changes every 3 hours (UTC blocks), seeded by the UTC date so every
- * player sees the same weather at the same time. Purely visual.
+ * Weather changes every 15 minutes (UTC blocks), seeded by the UTC date so
+ * every player sees the same weather at the same time. Purely visual.
  */
 export function currentWeather(now = new Date()): WeatherKind {
-  const block = Math.floor(now.getUTCHours() / 3);
+  const block = Math.floor((now.getUTCHours() * 60 + now.getUTCMinutes()) / 15);
   const daySeed =
     now.getUTCFullYear() * 372 + (now.getUTCMonth() + 1) * 31 + now.getUTCDate();
   const idx = (daySeed * 3 + block * 5) % WEATHER_ROTATION.length;
   return WEATHER_ROTATION[idx];
+}
+
+/** Minutes until the next 15-minute weather change. */
+export function minutesToNextWeather(now = new Date()): number {
+  return 15 - (now.getUTCMinutes() % 15);
 }
 
 function seededRandom(seed: number) {
@@ -45,13 +50,21 @@ function seededRandom(seed: number) {
 }
 
 export function WeatherOverlay() {
-  const weather = useMemo<WeatherKind>(() => {
-    const forced = new URLSearchParams(window.location.search).get('weather');
-    if (forced && (WEATHER_ROTATION as string[]).includes(forced)) {
-      return forced as WeatherKind;
-    }
-    return currentWeather();
+  const forced = useMemo(() => {
+    const value = new URLSearchParams(window.location.search).get('weather');
+    return value && (WEATHER_ROTATION as string[]).includes(value)
+      ? (value as WeatherKind)
+      : null;
   }, []);
+
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 20000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const weather = forced ?? currentWeather(now);
+  const nextIn = minutesToNextWeather(now);
 
   const drops = useMemo(() => {
     const rnd = seededRandom(42);
@@ -179,7 +192,7 @@ export function WeatherOverlay() {
           return (
             <>
               <Icon className="h-3.5 w-3.5 text-amber-200" />
-              {text}
+              {text} · {nextIn}m
             </>
           );
         })()}
