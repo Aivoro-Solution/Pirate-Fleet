@@ -425,7 +425,7 @@ export function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="absolute inset-0"
+                className="pointer-events-none absolute inset-0"
               >
                 <HomeScreen
                   harbor={activeHarbor}
