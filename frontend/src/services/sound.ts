@@ -3,7 +3,8 @@
  * No audio files needed. Respects the same mute preference as background music.
  */
 
-const MUTE_KEY = 'pirate_fleet_bgm_muted_v1';
+const MUSIC_MUTE_KEY = 'pirate_fleet_bgm_muted_v1';
+const SFX_MUTE_KEY = 'pirate_fleet_sfx_muted_v1';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -11,11 +12,27 @@ let ambienceNodes: { stop: () => void } | null = null;
 let ambienceKind: string | null = null;
 let ambienceTimer: number | null = null;
 
-export function isSoundMuted(): boolean {
+export function isMusicMuted(): boolean {
   try {
-    return localStorage.getItem(MUTE_KEY) === 'true';
+    return localStorage.getItem(MUSIC_MUTE_KEY) === 'true';
   } catch {
     return false;
+  }
+}
+
+export function isSfxMuted(): boolean {
+  try {
+    return localStorage.getItem(SFX_MUTE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setSfxMuted(muted: boolean) {
+  try {
+    localStorage.setItem(SFX_MUTE_KEY, String(muted));
+  } catch {
+    /* ignore storage errors */
   }
 }
 
@@ -60,7 +77,7 @@ function tone(
 export type SfxKind = 'tap' | 'claim' | 'hire' | 'upgrade' | 'unlock' | 'quest' | 'reward' | 'error';
 
 export function playSfx(kind: SfxKind) {
-  if (isSoundMuted()) return;
+  if (isSfxMuted()) return;
   const ac = ensureContext();
   if (!ac) return;
   const t = ac.currentTime;
@@ -197,7 +214,7 @@ export type AmbienceKind = 'clear' | 'golden' | 'cloudy' | 'rain' | 'storm' | 'n
 export function setWeatherAmbience(kind: AmbienceKind) {
   if (ambienceKind === kind && ambienceNodes) return;
   stopWeatherAmbience();
-  if (isSoundMuted()) return;
+  if (isMusicMuted()) return;
   const ac = ensureContext();
   if (!ac) return;
   ambienceKind = kind;
@@ -253,7 +270,7 @@ export function stopWeatherAmbience() {
 
 /** Call when the mute toggle changes so ambience follows immediately. */
 export function refreshAmbienceForMute(kind: AmbienceKind) {
-  if (isSoundMuted()) {
+  if (isMusicMuted()) {
     stopWeatherAmbience();
   } else {
     setWeatherAmbience(kind);
