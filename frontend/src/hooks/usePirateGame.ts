@@ -27,6 +27,7 @@ import {
   triggerHaptic,
 } from '../services/telegram';
 import { showRewardedAd } from '../services/monetag';
+import { playSfx } from '../services/sound';
 import {
   CrewContractItem,
   GameState,
@@ -791,6 +792,7 @@ export function usePirateGame(initialStartParam?: string) {
               .catch(() => {});
           });
       }
+      playSfx('claim');
       return { claimed: claimedAmt, mainGold, upgradeGold, adRequired: false };
     },
     []
@@ -919,6 +921,7 @@ export function usePirateGame(initialStartParam?: string) {
           );
           setState((prev) => mapApiStateToGameState(res.state, prev));
           triggerHaptic('success');
+          playSfx('reward');
           return { ok: true };
         } catch (err) {
           if (err instanceof ApiError) {
@@ -1137,6 +1140,7 @@ export function usePirateGame(initialStartParam?: string) {
       };
     });
     triggerHaptic('success');
+    playSfx('unlock');
     if (backendConnectedRef.current) {
       void unlockMapApi(harborId, discountActive)
         .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
@@ -1242,6 +1246,7 @@ export function usePirateGame(initialStartParam?: string) {
     });
 
     triggerHaptic('medium');
+    playSfx('hire');
     if (backendConnectedRef.current) {
       void hireCrewApi(
         harbor.id,
@@ -1301,6 +1306,7 @@ export function usePirateGame(initialStartParam?: string) {
     });
 
     triggerHaptic('medium');
+    playSfx('upgrade');
     if (backendConnectedRef.current) {
       void upgradeHoldApi(harbor.id)
         .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
@@ -1332,6 +1338,7 @@ export function usePirateGame(initialStartParam?: string) {
           const apiState = await claimQuestApi(questId, mapId);
           setState((prev) => mapApiStateToGameState(apiState, prev));
           triggerHaptic('success');
+          playSfx('quest');
           return { ok: true };
         } catch (err) {
           return {
@@ -1358,6 +1365,7 @@ export function usePirateGame(initialStartParam?: string) {
         };
       });
       triggerHaptic('success');
+      playSfx('quest');
       if (backendConnectedRef.current) {
         void claimQuestApi(questId)
           .then((apiState) => setState((prev) => mapApiStateToGameState(apiState, prev)))
