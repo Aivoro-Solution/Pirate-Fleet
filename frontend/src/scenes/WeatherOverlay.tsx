@@ -139,8 +139,8 @@ export function WeatherOverlay() {
         <div
           className="absolute rounded-full"
           style={{
-            right: '12%',
-            top: '7%',
+            left: '7%',
+            top: '17%',
             width: 34,
             height: 34,
             background: 'radial-gradient(circle at 38% 35%, #fffbe8 0%, #f5e9b8 55%, #d9c97e 100%)',
