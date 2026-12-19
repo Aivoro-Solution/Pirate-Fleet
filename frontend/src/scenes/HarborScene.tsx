@@ -5,6 +5,7 @@ import { HARBORS } from '../data/harbors';
 import { HarborConfig } from '../types/game';
 import { MAX_TOTAL_ADS_PER_DAY, UNLOCK_DISCOUNT_RATE } from '../utils/economy';
 import { CoinDisc } from '../components/ui';
+import { WeatherOverlay } from './WeatherOverlay';
 
 interface HarborSceneProps {
   harbor: HarborConfig;
@@ -139,6 +140,9 @@ export function HarborScene({
             }`}
             draggable={false}
           />
+
+          {/* Time-of-day weather (changes every 3 UTC hours) */}
+          <WeatherOverlay />
 
           {/* Navy vignette so HUD and cards stay readable */}
           <div
