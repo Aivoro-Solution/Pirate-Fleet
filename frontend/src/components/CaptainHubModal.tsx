@@ -319,7 +319,7 @@ export function CaptainHubModal({
                             row.isMe ? 'text-sky-200/85' : 'text-sky-200/70'
                           }`}
                         >
-                          {row.unlocked}/6 Harbors • {row.claims} Claims
+                          {row.unlocked}/6 Harbors
                         </p>
                       </div>
                     </div>
