@@ -199,12 +199,12 @@ export function HomeScreen({
 
       {/* Floating crew card */}
       {isUnlocked && (
-        <div className="pointer-events-auto -mt-14 flex justify-end">
+        <div className="pointer-events-none -mt-14 flex justify-end">
           <button
             type="button"
             onClick={() => setShowHireCrew(true)}
             aria-label="Hire crew"
-            className="pf-panel rounded-2xl px-3 py-2 text-left active:scale-95 transition-transform cursor-pointer"
+            className="pf-panel pointer-events-auto rounded-2xl px-3 py-2 text-left active:scale-95 transition-transform cursor-pointer"
           >
             <span className="flex items-center gap-1.5 text-[11px] font-extrabold text-sky-100">
               <Users className="h-4 w-4 text-sky-300" />
