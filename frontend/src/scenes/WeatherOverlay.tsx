@@ -1,14 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Cloud, CloudLightning, CloudRain, Moon, Sun, Sunset } from 'lucide-react';
-
-const WEATHER_LABEL: Record<WeatherKind, { text: string; Icon: typeof Sun }> = {
-  clear: { text: 'Clear skies', Icon: Sun },
-  golden: { text: 'Golden hour', Icon: Sunset },
-  cloudy: { text: 'Cloudy', Icon: Cloud },
-  rain: { text: 'Rainy', Icon: CloudRain },
-  storm: { text: 'Stormy', Icon: CloudLightning },
-  night: { text: 'Night', Icon: Moon },
-};
 
 export type WeatherKind = 'clear' | 'golden' | 'cloudy' | 'rain' | 'storm' | 'night';
 
@@ -64,7 +54,6 @@ export function WeatherOverlay() {
   }, []);
 
   const weather = forced ?? currentWeather(now);
-  const nextIn = minutesToNextWeather(now);
 
   const drops = useMemo(() => {
     const rnd = seededRandom(42);
@@ -186,17 +175,6 @@ export function WeatherOverlay() {
 
       {weather === 'storm' && <div className="pf-lightning absolute inset-0 bg-white" />}
 
-      <div className="absolute left-3 top-[31%] flex items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/45 px-2.5 py-1 text-[10px] font-extrabold text-sky-100 backdrop-blur-sm">
-        {(() => {
-          const { text, Icon } = WEATHER_LABEL[weather];
-          return (
-            <>
-              <Icon className="h-3.5 w-3.5 text-amber-200" />
-              {text} · {nextIn}m
-            </>
-          );
-        })()}
-      </div>
     </div>
   );
 }
