@@ -199,7 +199,7 @@ export function HomeScreen({
 
       {/* Floating crew card */}
       {isUnlocked && (
-        <div className="pointer-events-auto -mt-3 flex justify-end">
+        <div className="pointer-events-auto -mt-8 flex justify-end">
           <button
             type="button"
             onClick={() => setShowHireCrew(true)}
