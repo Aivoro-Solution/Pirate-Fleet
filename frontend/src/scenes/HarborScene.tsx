@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, PanInfo } from 'framer-motion';
 import { Lock, Tv, Zap } from 'lucide-react';
 import { HARBORS } from '../data/harbors';
@@ -106,17 +106,50 @@ export function HarborScene({
     return () => window.clearTimeout(timer);
   }, [harborIndex]);
 
+  const lastSwitchAt = useRef(0);
+  const switchOnce = (direction: -1 | 1) => {
+    const now = Date.now();
+    if (now - lastSwitchAt.current < 450) return;
+    lastSwitchAt.current = now;
+    onSwitchHarbor(direction);
+  };
+
   const handlePanEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if ((info.offset.x < -45 || info.velocity.x < -300) && canSlideNext) {
-      onSwitchHarbor(1);
+      switchOnce(1);
     } else if ((info.offset.x > 45 || info.velocity.x > 300) && canSlidePrev) {
-      onSwitchHarbor(-1);
+      switchOnce(-1);
+    }
+  };
+
+  // Native swipe fallback: framer's pan can miss gestures that start on the
+  // scene image inside Telegram, so track pointer travel ourselves too.
+  const swipeStart = useRef<{ x: number; y: number; t: number } | null>(null);
+  const handlePointerDown = (e: React.PointerEvent) => {
+    swipeStart.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+  };
+  const handlePointerUp = (e: React.PointerEvent) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (dx < 0 && canSlideNext) {
+      switchOnce(1);
+    } else if (dx > 0 && canSlidePrev) {
+      switchOnce(-1);
     }
   };
 
   return (
     <motion.div
       onPanEnd={handlePanEnd}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => {
+        swipeStart.current = null;
+      }}
       className="absolute inset-0 overflow-hidden select-none touch-pan-y"
     >
       <AnimatePresence initial={false} custom={slideDirection} mode="sync">
