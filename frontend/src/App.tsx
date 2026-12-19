@@ -12,6 +12,8 @@ import { WalletTab } from './components/tabs/WalletTab';
 import { useBackgroundMusic } from './hooks/useBackgroundMusic';
 import { usePirateGame } from './hooks/usePirateGame';
 import { HarborScene } from './scenes/HarborScene';
+import { currentWeather } from './scenes/WeatherOverlay';
+import { playSfx, refreshAmbienceForMute, stopWeatherAmbience } from './services/sound';
 import {
   initTelegramApp,
   TelegramUserContext,
@@ -40,6 +42,40 @@ export function App() {
   const [menuSection, setMenuSection] = useState<CaptainMenuSection | null>(null);
   const [language, setLanguage] = useState<AppLanguage>(getInitialLanguage);
   const { isMuted: isMusicMuted, isPlaying: isMusicPlaying, toggleMusic } = useBackgroundMusic();
+
+  // Weather ambience follows the 15-minute weather rotation and the mute toggle.
+  useEffect(() => {
+    const apply = () => {
+      if (document.hidden) {
+        stopWeatherAmbience();
+        return;
+      }
+      refreshAmbienceForMute(currentWeather());
+    };
+    apply();
+    const timer = window.setInterval(apply, 30000);
+    document.addEventListener('visibilitychange', apply);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', apply);
+      stopWeatherAmbience();
+    };
+  }, [isMusicMuted]);
+
+  // Gentle tap sound on buttons (throttled).
+  useEffect(() => {
+    let lastTap = 0;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('button')) return;
+      const now = Date.now();
+      if (now - lastTap < 90) return;
+      lastTap = now;
+      playSfx('tap');
+    };
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, []);
 
   const t = TRANSLATIONS[language];
 
