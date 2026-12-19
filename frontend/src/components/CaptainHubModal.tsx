@@ -7,6 +7,8 @@ import {
   Globe,
   Headphones,
   MessageSquare,
+  Music,
+  Volume2,
   Send,
   ShieldCheck,
   Trophy,
@@ -37,6 +39,10 @@ interface CaptainHubModalProps {
   totalHourlyGoldRate: number;
   language: AppLanguage;
   t: TranslationBundle;
+  isMusicMuted: boolean;
+  onToggleMusic: () => void;
+  isSfxMuted: boolean;
+  onToggleSfx: () => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onClose: () => void;
 }
@@ -63,6 +69,10 @@ export function CaptainHubModal({
   totalHourlyGoldRate,
   language,
   t,
+  isMusicMuted,
+  onToggleMusic,
+  isSfxMuted,
+  onToggleSfx,
   onChangeLanguage,
   onClose,
 }: CaptainHubModalProps) {
@@ -261,6 +271,74 @@ export function CaptainHubModal({
                   <p className="font-display text-sm">
                     {partnerBalance.toFixed(2)} G • {totalClaims}
                   </p>
+                </div>
+              </div>
+
+              <div className="pf-card rounded-3xl p-3">
+                <p className="mb-2 font-display text-xs tracking-wide text-white text-outline-dark">
+                  SOUND
+                </p>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-3">
+                    <Music className="h-5 w-5 shrink-0 text-amber-300" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-extrabold text-white">Music</p>
+                      <p className="text-[10px] font-bold text-sky-200/80">
+                        Background music & weather sounds
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!isMusicMuted}
+                      aria-label="Toggle music"
+                      onClick={onToggleMusic}
+                      className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors cursor-pointer ${
+                        isMusicMuted
+                          ? 'border-slate-500 bg-slate-700'
+                          : 'border-emerald-400 bg-emerald-600'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                          isMusicMuted ? 'left-0.5' : 'left-[26px]'
+                        }`}
+                      />
+                    </button>
+                    <span className="w-8 text-[11px] font-extrabold text-white">
+                      {isMusicMuted ? 'OFF' : 'ON'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Volume2 className="h-5 w-5 shrink-0 text-amber-300" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-extrabold text-white">Sound Effects</p>
+                      <p className="text-[10px] font-bold text-sky-200/80">
+                        Claim coins, buttons & rewards
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!isSfxMuted}
+                      aria-label="Toggle sound effects"
+                      onClick={onToggleSfx}
+                      className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors cursor-pointer ${
+                        isSfxMuted
+                          ? 'border-slate-500 bg-slate-700'
+                          : 'border-emerald-400 bg-emerald-600'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                          isSfxMuted ? 'left-0.5' : 'left-[26px]'
+                        }`}
+                      />
+                    </button>
+                    <span className="w-8 text-[11px] font-extrabold text-white">
+                      {isSfxMuted ? 'OFF' : 'ON'}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
