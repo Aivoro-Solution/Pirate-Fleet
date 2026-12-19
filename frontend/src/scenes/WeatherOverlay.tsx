@@ -45,7 +45,13 @@ function seededRandom(seed: number) {
 }
 
 export function WeatherOverlay() {
-  const weather = useMemo(() => currentWeather(), []);
+  const weather = useMemo<WeatherKind>(() => {
+    const forced = new URLSearchParams(window.location.search).get('weather');
+    if (forced && (WEATHER_ROTATION as string[]).includes(forced)) {
+      return forced as WeatherKind;
+    }
+    return currentWeather();
+  }, []);
 
   const drops = useMemo(() => {
     const rnd = seededRandom(42);
