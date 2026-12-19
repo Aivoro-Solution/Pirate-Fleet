@@ -114,51 +114,59 @@ export function HarborScene({
     onSwitchHarbor(direction);
   };
 
-  // Native swipe: track pointer travel ourselves (framer's pan missed
-  // gestures starting on the scene image inside Telegram).
-  const swipeStart = useRef<{ x: number; y: number; t: number } | null>(null);
-  const handlePointerDown = (e: React.PointerEvent) => {
-    swipeStart.current = { x: e.clientX, y: e.clientY, t: Date.now() };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // capture is best-effort; pointerup still bubbles without it
-    }
-  };
-  const evaluateSwipe = (clientX: number, clientY: number): boolean => {
-    const start = swipeStart.current;
-    if (!start) return false;
-    const dx = clientX - start.x;
-    const dy = clientY - start.y;
-    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return false;
-    swipeStart.current = null;
-    if (dx < 0 && canSlideNext) {
-      switchOnce(1);
-    } else if (dx > 0 && canSlidePrev) {
-      switchOnce(-1);
-    }
-    return true;
-  };
-  // Fire mid-gesture: waiting for pointerup loses swipes when the browser
-  // cancels the pointer stream (scroll takeover) before release.
-  const handlePointerMove = (e: React.PointerEvent) => {
-    evaluateSwipe(e.clientX, e.clientY);
-  };
-  const handlePointerUp = (e: React.PointerEvent) => {
-    evaluateSwipe(e.clientX, e.clientY);
-    swipeStart.current = null;
-  };
+  // Native swipe via window listeners: React/framer handlers on the scene
+  // missed gestures inside Telegram and under overlay layers. Any
+  // horizontal drag that does not start on a button/control counts.
+  const swipeState = useRef<{ x: number; y: number } | null>(null);
+  const canSlideRef = useRef({ prev: canSlidePrev, next: canSlideNext });
+  canSlideRef.current = { prev: canSlidePrev, next: canSlideNext };
+  const swipeEnabledRef = useRef(showSlideControls);
+  swipeEnabledRef.current = showSlideControls;
+  const switchRef = useRef(switchOnce);
+  switchRef.current = switchOnce;
+
+  useEffect(() => {
+    const isControl = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(
+        target.closest('button, a, input, select, textarea, [data-no-swipe]'),
+      );
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!swipeEnabledRef.current || isControl(e.target)) {
+        swipeState.current = null;
+        return;
+      }
+      swipeState.current = { x: e.clientX, y: e.clientY };
+    };
+    const onMove = (e: PointerEvent) => {
+      const start = swipeState.current;
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      swipeState.current = null;
+      if (dx < 0 && canSlideRef.current.next) switchRef.current(1);
+      else if (dx > 0 && canSlideRef.current.prev) switchRef.current(-1);
+    };
+    const onUp = (e: PointerEvent) => {
+      onMove(e);
+      swipeState.current = null;
+    };
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
 
   return (
-    <motion.div
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={() => {
-        swipeStart.current = null;
-      }}
-      className="absolute inset-0 overflow-hidden select-none touch-none"
-    >
+    <motion.div className="absolute inset-0 overflow-hidden select-none touch-none">
       <AnimatePresence initial={false} custom={slideDirection} mode="sync">
         <motion.div
           key={harbor.id}
