@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, PanInfo } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Lock, Tv, Zap } from 'lucide-react';
 import { HARBORS } from '../data/harbors';
 import { HarborConfig } from '../types/game';
@@ -114,19 +114,16 @@ export function HarborScene({
     onSwitchHarbor(direction);
   };
 
-  const handlePanEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if ((info.offset.x < -45 || info.velocity.x < -300) && canSlideNext) {
-      switchOnce(1);
-    } else if ((info.offset.x > 45 || info.velocity.x > 300) && canSlidePrev) {
-      switchOnce(-1);
-    }
-  };
-
-  // Native swipe fallback: framer's pan can miss gestures that start on the
-  // scene image inside Telegram, so track pointer travel ourselves too.
+  // Native swipe: track pointer travel ourselves (framer's pan missed
+  // gestures starting on the scene image inside Telegram).
   const swipeStart = useRef<{ x: number; y: number; t: number } | null>(null);
   const handlePointerDown = (e: React.PointerEvent) => {
     swipeStart.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // capture is best-effort; pointerup still bubbles without it
+    }
   };
   const handlePointerUp = (e: React.PointerEvent) => {
     const start = swipeStart.current;
@@ -144,7 +141,6 @@ export function HarborScene({
 
   return (
     <motion.div
-      onPanEnd={handlePanEnd}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => {
