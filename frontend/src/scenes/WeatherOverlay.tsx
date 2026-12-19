@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 export type WeatherKind = 'clear' | 'golden' | 'cloudy' | 'rain' | 'storm' | 'night';
 
 const WEATHER_ROTATION: WeatherKind[] = [
-  'night',
   'golden',
   'clear',
   'cloudy',
