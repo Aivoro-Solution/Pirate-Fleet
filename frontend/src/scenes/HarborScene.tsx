@@ -125,28 +125,39 @@ export function HarborScene({
       // capture is best-effort; pointerup still bubbles without it
     }
   };
-  const handlePointerUp = (e: React.PointerEvent) => {
+  const evaluateSwipe = (clientX: number, clientY: number): boolean => {
     const start = swipeStart.current;
+    if (!start) return false;
+    const dx = clientX - start.x;
+    const dy = clientY - start.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return false;
     swipeStart.current = null;
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
     if (dx < 0 && canSlideNext) {
       switchOnce(1);
     } else if (dx > 0 && canSlidePrev) {
       switchOnce(-1);
     }
+    return true;
+  };
+  // Fire mid-gesture: waiting for pointerup loses swipes when the browser
+  // cancels the pointer stream (scroll takeover) before release.
+  const handlePointerMove = (e: React.PointerEvent) => {
+    evaluateSwipe(e.clientX, e.clientY);
+  };
+  const handlePointerUp = (e: React.PointerEvent) => {
+    evaluateSwipe(e.clientX, e.clientY);
+    swipeStart.current = null;
   };
 
   return (
     <motion.div
       onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => {
         swipeStart.current = null;
       }}
-      className="absolute inset-0 overflow-hidden select-none touch-pan-y"
+      className="absolute inset-0 overflow-hidden select-none touch-none"
     >
       <AnimatePresence initial={false} custom={slideDirection} mode="sync">
         <motion.div
