@@ -61,7 +61,7 @@ TREASURE_AD_REWARD_GOLD = Decimal("500")
 MAX_DAILY_BONUS_ADS_PER_DAY = 1
 DAILY_BONUS_AD_REWARD_GOLD = Decimal("2000")
 MAX_FREE_CREW_ADS_PER_DAY = 2
-FREE_CREW_AD_CREW = 20
+FREE_CREW_AD_CREW = 5
 FREE_CREW_AD_DURATION_SECONDS = 3600
 # Instant Hold Fill: watch this many ads to fill the current Hold once;
 # these ads do not count toward MAX_TOTAL_ADS_PER_DAY.
