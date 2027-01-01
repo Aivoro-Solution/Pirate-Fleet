@@ -3,9 +3,7 @@ import {
   Check,
   Coins,
   Compass,
-  Flame,
   Gift,
-  Lock,
   Package,
   Play,
   Send,
@@ -32,14 +30,21 @@ import {
   formatCooldownHMS,
 } from '../../utils/economy';
 import { AdPlacement } from '../../services/api';
-import { CoinDisc, ProgressBar, RewardChip, ScreenHeader, SectionLabel } from '../ui';
+import { ProgressBar, RewardChip, ScreenHeader, SectionLabel } from '../ui';
+import { StreakCalendarCard } from '../StreakCalendarCard';
 
 interface QuestsTabProps {
   activeHarbor: HarborConfig;
   isCurrentHarborUnlocked: boolean;
   quests: QuestItem[];
-  dailyStreak: number;
   dailyStreakClaimedToday: boolean;
+  streakConsecutiveDays: number;
+  streakTodayDay: number;
+  streakTodayReward: number;
+  streakRestoreAvailable: boolean;
+  streakBrokenDays: number;
+  streakLadder: number[];
+  onRestoreStreak: () => void;
   dailyAdCount: number;
   dailyTreasureAdCount: number;
   dailyBoostAdCount: number;
@@ -59,6 +64,8 @@ interface QuestsTabProps {
     placement: AdPlacement,
     mapId?: number
   ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+  // True while an S2S reward waits for the postback credit to land.
+  adProcessing?: boolean;
 }
 
 const ICONS = {
@@ -81,8 +88,14 @@ export function QuestsTab({
   activeHarbor,
   isCurrentHarborUnlocked,
   quests,
-  dailyStreak,
   dailyStreakClaimedToday,
+  streakConsecutiveDays,
+  streakTodayDay,
+  streakTodayReward,
+  streakRestoreAvailable,
+  streakBrokenDays,
+  streakLadder,
+  onRestoreStreak,
   dailyAdCount,
   dailyTreasureAdCount,
   dailyBoostAdCount,
@@ -99,6 +112,7 @@ export function QuestsTab({
   onClaimQuest,
   onClaimDailyStreak,
   onWatchAd,
+  adProcessing = false,
 }: QuestsTabProps) {
   const [adFeedback, setAdFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [questFeedback, setQuestFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -151,82 +165,22 @@ export function QuestsTab({
   const milestoneQuests = sortQuests(quests.filter((q) => q.category !== 'wallet'));
   const walletQuests = sortQuests(quests.filter((q) => q.category === 'wallet'));
 
-  // 7-day streak strip: today's circle is the current streak day (wraps weekly).
-  const streakBonus = Math.min(100, dailyStreak * 15 + 10);
-  const todayIndex = dailyStreakClaimedToday
-    ? (Math.max(1, dailyStreak) - 1) % 7
-    : Math.max(0, dailyStreak) % 7;
-
   return (
     <div className="space-y-3 px-2.5 pb-3 pt-2">
       <ScreenHeader title="QUESTS & REWARDS" goldWord="& REWARDS" subtitle="Finish quests, keep your streak, earn bonus Gold every day." />
 
-      {/* Daily Streak */}
-      <div className="pf-panel rounded-3xl p-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 font-display text-[13px] tracking-wide text-white">
-            <Flame className="h-4 w-4 text-orange-400" />
-            DAILY STREAK
-          </p>
-          <span className="flex items-center gap-1 rounded-full border border-orange-400/50 bg-orange-500/15 px-2 py-0.5 text-[10px] font-black text-orange-200">
-            <Flame className="h-3 w-3" />
-            {dailyStreak} Day Streak!
-          </span>
-        </div>
-
-        <div className="mt-3 flex items-start justify-between px-0.5">
-          {Array.from({ length: 7 }, (_, i) => {
-            const isToday = i === todayIndex;
-            const isDone = i < todayIndex || (isToday && dailyStreakClaimedToday);
-            return (
-              <div key={i} className="flex flex-col items-center gap-1">
-                <span
-                  className={`flex h-9 w-9 items-center justify-center rounded-full border-2 ${
-                    isDone
-                      ? 'border-amber-400 bg-gradient-to-b from-amber-300 to-amber-500 text-emerald-800 shadow-[0_0_10px_rgba(245,185,33,0.45)]'
-                      : isToday
-                        ? 'border-amber-300 bg-gradient-to-b from-amber-200 to-amber-400 text-amber-900 shadow-[0_0_16px_rgba(245,185,33,0.85)]'
-                        : 'border-sky-200/25 bg-[#0a2547] text-sky-200/60'
-                  }`}
-                >
-                  {isDone ? (
-                    <Check className="h-5 w-5" strokeWidth={3.2} />
-                  ) : isToday ? (
-                    <CoinDisc className="h-6 w-6" />
-                  ) : (
-                    <Lock className="h-4 w-4" />
-                  )}
-                </span>
-                <span className={`text-[9px] font-extrabold ${isToday ? 'text-amber-300' : 'text-sky-100/70'}`}>
-                  Day {i + 1}
-                </span>
-                {isToday && (
-                  <span className="rounded bg-amber-400 px-1 py-px text-[7px] font-black tracking-wider text-amber-950">
-                    TODAY
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 text-[11px] font-bold text-sky-100/90">
-            <CoinDisc className="h-5 w-5" />
-            {dailyStreakClaimedToday
-              ? 'Checked in today — come back tomorrow!'
-              : `Day ${dailyStreak + 1} streak — claim +${streakBonus} Upgrade Gold`}
-          </p>
-          <button
-            type="button"
-            disabled={dailyStreakClaimedToday}
-            onClick={onClaimDailyStreak}
-            className="btn-gold shrink-0 rounded-2xl px-4 py-2 font-display text-[13px] active:scale-95 transition-transform disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {dailyStreakClaimedToday ? 'CLAIMED' : 'CLAIM'}
-          </button>
-        </div>
-      </div>
+      {/* Daily check-in streak calendar (Quests only, not on Home) */}
+      <StreakCalendarCard
+        consecutiveDays={streakConsecutiveDays}
+        todayDay={streakTodayDay}
+        todayReward={streakTodayReward}
+        claimedToday={dailyStreakClaimedToday}
+        restoreAvailable={streakRestoreAvailable}
+        brokenDays={streakBrokenDays}
+        ladder={streakLadder}
+        onClaim={() => void onClaimDailyStreak()}
+        onRestore={onRestoreStreak}
+      />
 
       {questFeedback && (
         <p
@@ -258,7 +212,7 @@ export function QuestsTab({
           <span>
             ADS TODAY ({dailyAdCount}/{MAX_TOTAL_ADS_PER_DAY})
           </span>
-          <span>{onCooldown ? `Cooldown ${adCooldownSeconds}s` : '2m cooldown between ads'}</span>
+          <span>{onCooldown ? `Cooldown ${adCooldownSeconds}s` : '15s cooldown between ads'}</span>
         </div>
 
         <div className="mt-2.5 grid grid-cols-3 gap-2">
@@ -339,16 +293,22 @@ export function QuestsTab({
           Instant Hold Fill refreshes daily at midnight (UTC)
         </p>
 
-        {adFeedback && (
-          <p
-            className={`mt-2 rounded-xl px-2 py-1.5 text-center text-[11px] font-extrabold ${
-              adFeedback.isError
-                ? 'border border-rose-400/50 bg-rose-950/70 text-rose-200'
-                : 'border border-emerald-400/50 bg-emerald-950/70 text-emerald-200'
-            }`}
-          >
-            {adFeedback.text}
+        {adProcessing ? (
+          <p className="mt-2 rounded-xl border border-amber-400/50 bg-amber-950/70 px-2 py-1.5 text-center text-[11px] font-extrabold text-amber-200">
+            Reward processing… confirming your ad view.
           </p>
+        ) : (
+          adFeedback && (
+            <p
+              className={`mt-2 rounded-xl px-2 py-1.5 text-center text-[11px] font-extrabold ${
+                adFeedback.isError
+                  ? 'border border-rose-400/50 bg-rose-950/70 text-rose-200'
+                  : 'border border-emerald-400/50 bg-emerald-950/70 text-emerald-200'
+              }`}
+            >
+              {adFeedback.text}
+            </p>
+          )
         )}
       </div>
     </div>
