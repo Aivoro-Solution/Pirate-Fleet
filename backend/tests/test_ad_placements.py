@@ -140,7 +140,7 @@ def test_free_crew_adds_20_for_one_hour_and_expires(db_session):
     assert exc.value.status_code == 429
 
 
-def test_hold_fill_needs_10_ads_then_fills_once_per_day(db_session):
+def test_hold_fill_needs_3_ads_then_fills_once_per_day(db_session):
     game_service.init_or_get_user(db_session, telegram_id=904, username="hold", now=T0)
     user = _user(db_session, 904)
     um = db_session.query(UserMap).filter_by(user_id=user.id, map_id=1).one()
@@ -156,9 +156,9 @@ def test_hold_fill_needs_10_ads_then_fills_once_per_day(db_session):
     assert exc.value.status_code == 403
     assert _user(db_session, 904).hold_fill_progress == 0
 
-    # Ads 1-9 only build progress; the Hold is not filled yet.
+    # Ads 1-2 only build progress; the Hold is not filled yet.
     now = T0
-    for i in range(1, 10):
+    for i in range(1, 3):
         res = _watch(db_session, 904, "hold_fill", map_id=1, now=now)
         assert res.hold_fill_progress == i
         assert res.hold_filled is False
@@ -167,7 +167,7 @@ def test_hold_fill_needs_10_ads_then_fills_once_per_day(db_session):
         assert res.state.daily_ad_count == 0
         now = now + timedelta(seconds=60)
 
-    # 10th ad fills the current Hold to capacity (never above) and
+    # 3rd ad fills the current Hold to capacity (never above) and
     # resets progress; one fill per day.
     res = _watch(db_session, 904, "hold_fill", map_id=1, now=now)
     assert res.hold_filled is True
@@ -185,21 +185,21 @@ def test_hold_fill_needs_10_ads_then_fills_once_per_day(db_session):
     assert exc.value.status_code == 429
 
 
-def test_hold_fill_10_second_cooldown_and_progress_kept(db_session):
+def test_hold_fill_15_second_cooldown_and_progress_kept(db_session):
     game_service.init_or_get_user(db_session, telegram_id=907, username="cool", now=T0)
     res = _watch(db_session, 907, "hold_fill", map_id=1, now=T0)
     assert res.hold_fill_progress == 1
-    # Reward landed at T0+30s; 9s later the next session is refused...
+    # Reward landed at T0+30s; 14s later the next session is refused...
     with pytest.raises(HTTPException) as exc:
         game_service.create_ad_session(
             db_session, telegram_id=907, placement="hold_fill", map_id=1,
-            now=T0 + timedelta(seconds=39),
+            now=T0 + timedelta(seconds=44),
         )
     assert exc.value.status_code == 429
-    # ...and 11s later it is allowed.
+    # ...and 16s later it is allowed.
     token = game_service.create_ad_session(
         db_session, telegram_id=907, placement="hold_fill", map_id=1,
-        now=T0 + timedelta(seconds=41),
+        now=T0 + timedelta(seconds=46),
     )
     assert token
     # Progress refreshes daily: next day it starts again from 0.
@@ -216,13 +216,15 @@ def test_hold_fill_refreshes_at_utc_midnight(db_session):
     assert res.hold_fill_progress == 1
     user = _user(db_session, 909)
     user.daily_hold_fill_ad_count = 1
-    user.hold_fill_progress = 4
+    # Progress lives per harbor now (audit Low).
+    um = db_session.query(UserMap).filter_by(user_id=user.id, map_id=1).one()
+    um.hold_fill_progress = 2
     db_session.commit()
     # 2026-12-14 23:59 UTC: still the same UTC day, no refresh.
     state = game_service.build_game_state(
         db_session, user, datetime(2026, 12, 14, 23, 59, tzinfo=timezone.utc)
     )
-    assert state.hold_fill_progress == 4
+    assert state.hold_fill_progress == 2
     assert state.daily_hold_fill_ad_count == 1
     # 2026-12-15 00:01 UTC: daily refresh.
     state = game_service.build_game_state(
