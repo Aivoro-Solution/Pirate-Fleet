@@ -71,8 +71,7 @@ def test_dual_balance_80_20_claim_and_treasury_ledger(db_session):
 
     # Deposit $10 USDT-BEP20 -> 100,000 Gold + 70/10/20 Treasury Ledger
     dep = game_service.deposit_usdt(
-        db_session, telegram_id=101, network="USDT-BEP20", amount_usdt=10.0, now=t0
-    )
+        db_session, telegram_id=101, network="USDT-BEP20", amount_usdt=10.0, now=t0, tx_hash="economy_and_protection-1")
     assert dep.gold_balance == 100_000.0
     ledger = db_session.query(TreasuryLedger).one()
     assert float(ledger.prize_pool_usdt) == pytest.approx(7.0)
@@ -98,7 +97,7 @@ def test_dual_balance_80_20_claim_and_treasury_ledger(db_session):
 def test_90_day_crew_contract_expiry_and_anti_exploit(db_session):
     t0 = datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc)
     game_service.init_or_get_user(db_session, telegram_id=201, username="contract_user", now=t0)
-    game_service.deposit_usdt(db_session, telegram_id=201, network="USDT-TON", amount_usdt=1.0, now=t0)
+    game_service.deposit_usdt(db_session, telegram_id=201, network="USDT-TON", amount_usdt=1.0, now=t0, tx_hash="economy_and_protection-2")
 
     # Hire +10 pirates on Map 1 (90-day contract), starter 10 remain permanent
     hired = game_service.hire_crew(db_session, telegram_id=201, map_id=1, quantity=10, mode="fixed", now=t0)
@@ -132,9 +131,9 @@ def test_ad_monetization_cooldown_and_limits(db_session):
     assert r1.reward_upgrade_gold == 500.0
     assert r1.state.upgrade_gold_balance == 500.0
 
-    # 2. 2-minute cooldown enforced
+    # 2. 15-second cooldown enforced
     with pytest.raises(HTTPException) as exc_cd:
-        game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="treasure", now=t + timedelta(seconds=60)
+        game_service.process_ad_reward(db_session, require_session=False, telegram_id=301, placement="treasure", now=t + timedelta(seconds=10)
         )
     assert exc_cd.value.status_code == 429
 
@@ -179,38 +178,51 @@ def test_referral_bot_filter_60d_5pct_deposit_5050_transfer_and_ip_guard(db_sess
     ref_user = db_session.query(User).filter_by(telegram_id=401).one()
     assert float(ref_user.partner_balance) == 0.0
 
-    # Friend deposits $10 (100,000 Gold) -> 5% deposit commission = 5,000 Gold to partner_balance
+    # Friend deposits $10 (100,000 Gold) -> 5% deposit commission = 5,000 Gold
+    # credited straight to the referrer's main Gold balance.
     game_service.deposit_usdt(
-        db_session, telegram_id=402, network="USDT-TON", amount_usdt=10.0, now=t0
-    )
+        db_session, telegram_id=402, network="USDT-TON", amount_usdt=10.0, now=t0, tx_hash="economy_and_protection-3")
     db_session.refresh(ref_user)
-    assert float(ref_user.partner_balance) == pytest.approx(5_000.0)
+    assert float(ref_user.gold_balance) == pytest.approx(5_000.0)
+    assert float(ref_user.partner_balance) == 0.0
 
-    # Claims 1 & 2: +50 bonus still NOT triggered; 10% claim commission IS credited
+    # Claims 1 & 2: +50 bonus still NOT triggered; 10% commission on the
+    # claim's main Gold (5 Gold claim -> 4 main -> 0.4 commission) IS credited
     t_c = t0
     for i in range(2):
         t_c += timedelta(minutes=48)  # 5 Gold per claim
         res = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_c)
         assert res.referral_signup_bonus_triggered is False
+        assert res.partner_commission_credited == pytest.approx(0.4, abs=0.01)
 
     # Claim 3: +50 Gold signup bonus triggers!
     t_c += timedelta(minutes=48)
     res3 = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_c)
     assert res3.referral_signup_bonus_triggered is True
     db_session.refresh(ref_user)
-    # 5000 (deposit) + 0.5 + 0.5 + 0.5 (3 claims) + 50 (signup bonus) = 5051.5
-    assert float(ref_user.partner_balance) == pytest.approx(5_051.5, abs=0.05)
+    # 5000 (deposit) + 0.4 * 3 (claims) + 50 (signup bonus) = 5051.2 main Gold
+    assert float(ref_user.gold_balance) == pytest.approx(5_051.2, abs=0.05)
+
+    # Per-friend earnings are reported from the commission ledger
+    ref_state = game_service.build_game_state(db_session, ref_user, now=t_c)
+    friend_row = next(f for f in ref_state.friends if f.telegram_id == 402)
+    assert friend_row.earnings_gold == pytest.approx(5_051.2, abs=0.05)
+    assert friend_row.bonus_gold == pytest.approx(50.0)
+    assert friend_row.claim_commission_gold == pytest.approx(1.2, abs=0.05)
+    assert friend_row.deposit_commission_gold == pytest.approx(5_000.0)
 
     # 61 days later -> 10% claim commission expired (> 60 days)
     t_day61 = t0 + timedelta(days=61)
     res_late = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_day61)
     assert res_late.partner_commission_credited == 0.0
 
-    # 50/50 Partner Balance Transfer
+    # Legacy partner_balance (pre-ledger earnings) still transfers 50/50
+    ref_user.partner_balance = 100
+    db_session.commit()
     transferred = game_service.transfer_partner_balance(db_session, telegram_id=401, now=t_day61)
     assert transferred.partner_balance == 0.0
-    assert transferred.gold_balance == pytest.approx(2_525.75, abs=0.05)
-    assert transferred.upgrade_gold_balance == pytest.approx(2_525.75, abs=0.05)
+    assert transferred.gold_balance == pytest.approx(5_051.2 + 50.0, abs=0.05)
+    assert transferred.upgrade_gold_balance == pytest.approx(50.0, abs=0.05)
 
     # IP Abuse Guard: 4th account from same IP 1.2.3.4 under referrer 401 is flagged
     game_service.init_or_get_user(db_session, telegram_id=403, username="f2", referral_code="ref_401", signup_ip="1.2.3.4", now=t0)
@@ -252,14 +264,18 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_init.json()["referral_link"] == "https://t.me/piratefleetx_bot?start=ref_7701"
 
         # Ad reward requires a one-time ad session (direct call = 403)
-        r_direct = client.get("/api/ads/reward?userid=7701&placement=treasure", headers=headers)
+        r_direct = client.post(
+            "/api/ads/reward", json={"placement": "treasure"}, headers=headers
+        )
         assert r_direct.status_code == 403
         r_session = client.post("/api/ads/session", json={"placement": "treasure"}, headers=headers)
         assert r_session.status_code == 200
         _tok = r_session.json()["session_token"]
         # Too-fast redemption (ad not watched) is rejected
-        r_fast = client.get(
-            f"/api/ads/reward?userid=7701&placement=treasure&session_token={_tok}", headers=headers
+        r_fast = client.post(
+            "/api/ads/reward",
+            json={"placement": "treasure", "session_token": _tok},
+            headers=headers,
         )
         assert r_fast.status_code == 403
         # Backdate the session past the minimum watch time, then redeem
@@ -269,15 +285,23 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         _row = _s2.query(_AdSession).one()
         _row.created_at = _row.created_at - _td(seconds=30)
         _s2.commit(); _s2.close()
-        r_ad = client.get(
-            f"/api/ads/reward?userid=7701&placement=treasure&session_token={_tok}", headers=headers
+        r_ad = client.post(
+            "/api/ads/reward",
+            json={"placement": "treasure", "session_token": _tok},
+            headers=headers,
         )
         assert r_ad.status_code == 200
-        # Same token cannot be redeemed twice
-        r_reuse = client.get(
-            f"/api/ads/reward?userid=7701&placement=treasure&session_token={_tok}", headers=headers
+        # Same token cannot be redeemed twice: the second redeem
+        # reports already_credited and pays nothing again (the
+        # shared credit state machine, Batch 3).
+        r_reuse = client.post(
+            "/api/ads/reward",
+            json={"placement": "treasure", "session_token": _tok},
+            headers=headers,
         )
-        assert r_reuse.status_code == 403
+        assert r_reuse.status_code == 200
+        assert r_reuse.json()["status"] == "already_credited"
+        assert r_reuse.json()["state"]["upgrade_gold_balance"] == 500.0
         assert r_ad.json()["state"]["upgrade_gold_balance"] == 500.0
 
         # Direct deposit endpoint is closed (TON Connect verify only)
@@ -303,11 +327,13 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
             headers=headers,
         )
         assert r_w1.status_code == 200
-        assert r_w1.json()["withdraw_cooldown_remaining_seconds"] > 0
+        # Cooldown runs from completion (audit M1); while the payout is
+        # PENDING the next request is blocked as WITHDRAW_PENDING.
+        assert r_w1.json()["withdraw_cooldown_remaining_seconds"] == 0
 
         r_w2 = client.post(
             "/api/wallet/withdraw",
-            json={"network": "USDT-TON", "address": "UQ" + "A" * 46, "amount_gold": 50_000},
+            json={"network": "USDT-TON", "address": "UQAzlLbQPqQl2SMDfQN2zOiuTu3bSxtz5ggD9WfyF0pIU298", "amount_gold": 50_000},
             headers=headers,
         )
         assert r_w2.status_code == 429
@@ -319,11 +345,16 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert lb_body["current_user_rank"] == 1
         assert lb_body["entries"][0]["username"] == "cap_jack"
 
-        # Daily streak check-in + duplicate protection
+        # Daily streak check-in + duplicate protection (7-day ladder: Day 1 = 200)
         r_streak1 = client.post("/api/streak/claim", headers=headers)
         assert r_streak1.status_code == 200
         assert r_streak1.json()["daily_streak"] == 2
-        assert r_streak1.json()["upgrade_gold_balance"] == 525.0  # 500 ad + 25 streak
+        assert r_streak1.json()["upgrade_gold_balance"] == 700.0  # 500 ad + 200 Day-1 streak
+        assert r_streak1.json()["streak_consecutive_days"] == 1
+        assert r_streak1.json()["streak_claimed_today"] is True
+        assert r_streak1.json()["streak_today_day"] == 2
+        assert r_streak1.json()["streak_today_reward"] == 400.0
+        assert r_streak1.json()["streak_ladder"] == [200.0, 400.0, 600.0, 900.0, 1200.0, 1600.0, 2000.0]
 
         r_streak_dup = client.post("/api/streak/claim", headers=headers)
         assert r_streak_dup.status_code == 400
@@ -338,7 +369,9 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_qclaim.status_code == 200
         q_map2_after = next(q for q in r_qclaim.json()["quests"] if q["id"] == "q_map2")
         assert q_map2_after["claimed"] is True
-        assert r_qclaim.json()["gold_balance"] == pytest.approx(37_025.0, abs=0.1)
+        # Day-1 streak pays 200 Upgrade Gold (was 25), so the unlock spends
+        # 175 more Upgrade Gold and leaves 175 more main Gold than before.
+        assert r_qclaim.json()["gold_balance"] == pytest.approx(37_200.0, abs=0.1)
 
         # Support ticket creation
         r_ticket = client.post(
@@ -350,7 +383,7 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         assert r_ticket.json()["ticket_code"].startswith("PF-")
         assert r_ticket.json()["status"] == "OPEN"
 
-        # Initialize second user for S2S ad postback test (avoids 2m cooldown from 7701's ad above)
+        # Initialize second user for S2S ad postback test (avoids 15s cooldown from 7701's ad above)
         r_init2 = client.post(
             "/api/auth/init",
             json={},
@@ -358,27 +391,45 @@ def test_fastapi_http_endpoints_and_withdrawal_protection():
         )
         assert r_init2.status_code == 200
 
-        # Cannot spoof another userid when ad postback secret is not configured
+        # The old userid-based GET callback is gone (Batch 3): it
+        # credited whoever the caller named, with no ad-session
+        # binding. Monetag now calls GET /api/ads/postback with a
+        # server-issued ymid.
         r_spoof = client.get("/api/ads/reward?userid=7702&placement=treasure", headers=headers)
-        assert r_spoof.status_code == 403
+        assert r_spoof.status_code == 405
 
-        # Ad postback callback works without Telegram headers when postback secret + userid match
+        # S2S postback: session first (ymid issued server-side),
+        # then Monetag's valued postback credits without any
+        # Telegram headers.
         from src.config.settings import settings
 
         old_secret = settings.ad_postback_secret
         old_dev_auth = settings.allow_dev_auth
         try:
             settings.ad_postback_secret = "s2s_secret_123"
+            settings.allow_dev_auth = True
+            headers2 = {"X-Telegram-User-Id": "7702", "X-Telegram-Username": "s2s_pirate"}
+            r_s2s_session = client.post(
+                "/api/ads/session", json={"placement": "claim"}, headers=headers2
+            )
+            assert r_s2s_session.status_code == 200
+            _ymid = r_s2s_session.json()["ymid"]
             settings.allow_dev_auth = False
 
-            r_bad_secret = client.get("/api/ads/reward?userid=7702&placement=claim&secret=wrong")
+            postback = (
+                f"/api/ads/postback?ymid={_ymid}&zone_id=12492096"
+                "&event_type=impression&reward_event_type=valued&telegram_id=7702"
+            )
+            r_bad_secret = client.get(postback + "&secret=wrong")
             assert r_bad_secret.status_code == 403
 
-            r_s2s = client.get(
-                "/api/ads/reward?userid=7702&placement=claim&transaction_id=s2s_tx_1&secret=s2s_secret_123"
-            )
+            r_s2s = client.get(postback + "&secret=s2s_secret_123")
             assert r_s2s.status_code == 200
-            assert r_s2s.json()["ad_claim_credits"] == 1
+            assert r_s2s.json()["status"] == "credited"
+
+            settings.allow_dev_auth = True
+            r_state2 = client.get("/api/state", headers=headers2)
+            assert r_state2.json()["ad_claim_credits"] == 1
         finally:
             settings.ad_postback_secret = old_secret
             settings.allow_dev_auth = old_dev_auth
@@ -399,7 +450,7 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
     assert exc.value.status_code == 403
     assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
 
-    game_service.deposit_usdt(db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=6)
+    game_service.deposit_usdt(db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=6, tx_hash="economy_and_protection-4")
     with pytest.raises(HTTPException) as exc:
         game_service.request_withdrawal(
             db_session, telegram_id=424242, network="USDT-BEP20",
@@ -407,7 +458,7 @@ def test_withdrawal_requires_10_usdt_total_deposit(db_session):
         )
     assert exc.value.detail["code"] == "DEPOSIT_REQUIRED"
 
-    state = game_service.deposit_usdt(db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=4)
+    state = game_service.deposit_usdt(db_session, telegram_id=424242, network="USDT-BEP20", amount_usdt=4, tx_hash="economy_and_protection-5")
     assert state.total_deposited_usdt == 10
     state = game_service.request_withdrawal(
         db_session, telegram_id=424242, network="USDT-BEP20",
@@ -497,8 +548,7 @@ def test_wallet_quests_progress_and_claim(db_session):
         return next(q for q in state.quests if q.id == qid)
 
     state = game_service.deposit_usdt(
-        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=4.2, now=t0
-    )
+        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=4.2, now=t0, tx_hash="economy_and_protection-6")
     assert quest(state, "q_first_deposit").progress == 1
     assert quest(state, "q_deposit_10").progress == 4.2
     assert quest(state, "q_deposit_10").category == "wallet"
@@ -518,11 +568,9 @@ def test_wallet_quests_progress_and_claim(db_session):
         game_service.claim_quest(db_session, telegram_id=601, quest_id="q_deposit_10", now=t0)
 
     game_service.deposit_usdt(
-        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=5.8, now=t0
-    )
+        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=5.8, now=t0, tx_hash="economy_and_protection-7")
     state = game_service.deposit_usdt(
-        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=1.0, now=t0
-    )
+        db_session, telegram_id=601, network="USDT-BEP20", amount_usdt=1.0, now=t0, tx_hash="economy_and_protection-8")
     assert quest(state, "q_deposit_10").progress == 10
     assert quest(state, "q_deposits_3").progress == 3
 
