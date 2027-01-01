@@ -1,11 +1,13 @@
 import hashlib
 import hmac
+import logging
 import re
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,9 +15,11 @@ from src.config.settings import settings
 from src.models.entities import (
     AdSession,
     AdView,
+    ClaimLog,
     CrewContract,
     MapConfig,
     QuestClaim,
+    ReferralCommission,
     SupportTicket,
     TonDepositIntent,
     TreasuryLedger,
@@ -73,6 +77,7 @@ from src.services.economy import (
     REFERRAL_IP_FLAG_THRESHOLD,
     REFERRAL_REQUIRED_CLAIMS_FOR_BONUS,
     REFERRAL_SIGNUP_BONUS_GOLD,
+    STREAK_LADDER_UPGRADE_GOLD,
     TREASURE_AD_REWARD_GOLD,
     UNLOCK_DISCOUNT_RATE,
     UNLOCK_DISCOUNT_TTL_SECONDS,
@@ -499,10 +504,18 @@ def _reset_daily_counters_if_needed(user: User, now: datetime) -> None:
         user.daily_free_crew_ad_count = 0
         user.daily_hold_fill_ad_count = 0
         user.daily_extra_treasure_ad_count = 0
-        # Instant Hold Fill refreshes daily: yesterday's partial progress
-        # and cooldown do not carry into the new day.
+        # Instant Hold Fill refreshes daily: yesterday's partial
+        # progress and cooldown do not carry into the new day.
+        # Progress now lives per harbor on user_maps and resets
+        # lazily by its UTC date stamp; the legacy user-level
+        # columns are kept at zero.
         user.hold_fill_progress = 0
         user.hold_fill_last_ad_at = None
+    # Ad claim credits expire at UTC midnight (audit Low): credits
+    # earned on an earlier UTC day never unlock a later day's claims.
+    if user.ad_claim_credits_date != today:
+        user.ad_claim_credits = 0
+        user.ad_claim_credits_date = today
 
 
 def _lock_user(db: Session, telegram_id: int) -> User:
@@ -520,6 +533,169 @@ def _lock_user_map(db: Session, user_id: int, map_id: int) -> UserMap | None:
         .where(UserMap.user_id == user_id, UserMap.map_id == map_id)
         .with_for_update()
     ).scalar_one_or_none()
+
+
+def _streak_state(user: User, now: datetime) -> dict:
+    """7-day check-in streak state derived from the stored columns.
+
+    Storage semantics are unchanged from the original streak mechanic:
+    ``daily_streak`` is (consecutive days claimed including the last
+    claim) + 1, and ``daily_streak_claimed_date`` is the UTC date of
+    the last claim. Existing players therefore keep their running
+    streak under the new ladder with no migration: a player whose last
+    claim was yesterday continues at the next ladder day, a player who
+    missed exactly yesterday can restore with one rewarded ad, and a
+    longer gap restarts at Day 1.
+    """
+    today = ensure_utc(now).date()
+    claimed_date = user.daily_streak_claimed_date
+    claimed_today = claimed_date == today
+    if claimed_date is None:
+        consecutive = 0
+        broken_days = 0
+        gap_days = None
+    else:
+        gap_days = (today - claimed_date).days
+        stored_consecutive = max(0, user.daily_streak - 1)
+        # Claimed today or yesterday: the run is alive. Exactly one
+        # missed day (gap 2): the run is broken for today's claim
+        # (Day 1) but one rewarded ad can bridge it back. Longer gaps
+        # restart at Day 1 with no restore.
+        consecutive = stored_consecutive if gap_days <= 1 else 0
+        broken_days = stored_consecutive if gap_days == 2 else 0
+    today_day = (consecutive % 7) + 1
+    restore_available = (
+        gap_days == 2
+        and broken_days > 0
+        and not claimed_today
+        and user.streak_restore_date != today
+    )
+    return {
+        "consecutive_days": consecutive,
+        "broken_days": broken_days,
+        "today_day": today_day,
+        "today_reward": STREAK_LADDER_UPGRADE_GOLD[today_day - 1],
+        "claimed_today": claimed_today,
+        "restore_available": restore_available,
+        "gap_days": gap_days,
+    }
+
+
+def _credit_referral_commission(
+    db: Session,
+    referrer: User,
+    friend: User,
+    source_type: str,
+    source_ref: str,
+    amount: Decimal,
+    now: datetime,
+) -> Decimal:
+    """Credit one referral earning to the referrer's main Gold balance.
+
+    Idempotent: the (friend, source_type, source_ref) ledger key means
+    reprocessing the same claim or deposit credits nothing twice.
+    Returns the amount actually credited (0 when already recorded).
+    """
+    amount = to_gold_decimal(amount)
+    if amount <= 0:
+        return Decimal("0")
+    existing = db.execute(
+        select(ReferralCommission).where(
+            ReferralCommission.friend_id == friend.id,
+            ReferralCommission.source_type == source_type,
+            ReferralCommission.source_ref == source_ref,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return Decimal("0")
+    db.add(
+        ReferralCommission(
+            referrer_id=referrer.id,
+            friend_id=friend.id,
+            source_type=source_type,
+            source_ref=source_ref,
+            amount_gold=amount,
+            credited_to="gold",
+            created_at=now,
+        )
+    )
+    # Flush so the unique ledger key is visible to any repeat credit in
+    # the same session/transaction, not only after commit.
+    db.flush()
+    referrer.gold_balance = Decimal(referrer.gold_balance) + amount
+    return amount
+
+
+def backfill_referral_bonus_ledger(db: Session) -> int:
+    """Record pre-ledger signup bonuses in the referral ledger.
+
+    Friends whose +50 Gold bonus was already paid into partner_balance
+    before the ledger existed get a 'partner_legacy' row so their
+    per-friend total is honest; no balance moves. Idempotent.
+    """
+    friends = db.execute(
+        select(User).where(
+            User.referral_bonus_paid.is_(True),
+            User.referred_by_id.is_not(None),
+        )
+    ).scalars().all()
+    added = 0
+    for friend in friends:
+        existing = db.execute(
+            select(ReferralCommission).where(
+                ReferralCommission.friend_id == friend.id,
+                ReferralCommission.source_type == "bonus",
+                ReferralCommission.source_ref == "signup_bonus",
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            db.add(
+                ReferralCommission(
+                    referrer_id=friend.referred_by_id,
+                    friend_id=friend.id,
+                    source_type="bonus",
+                    source_ref="signup_bonus",
+                    amount_gold=REFERRAL_SIGNUP_BONUS_GOLD,
+                    credited_to="partner_legacy",
+                    created_at=ensure_utc(friend.created_at),
+                )
+            )
+            added += 1
+    if added:
+        db.commit()
+    return added
+
+
+def _friend_responses(
+    friends: list[User], friend_earnings: dict[int, dict[str, Decimal]]
+) -> list[ReferralFriendResponse]:
+    """Per-friend referral rows whose total always equals the breakdown.
+
+    Each part is rounded first and the total is the sum of the rounded
+    parts, so Bonus + Claims + Deposits can never disagree with the
+    row total (legacy partner bonuses sit in the bonus part).
+    """
+    rows: list[ReferralFriendResponse] = []
+    for f in friends:
+        bucket = friend_earnings.get(f.id, {})
+        bonus_gold = round(float(bucket.get("bonus", Decimal("0"))), 4)
+        claim_gold = round(float(bucket.get("claim", Decimal("0"))), 4)
+        deposit_gold = round(float(bucket.get("deposit", Decimal("0"))), 4)
+        rows.append(
+            ReferralFriendResponse(
+                telegram_id=f.telegram_id,
+                username=f.username,
+                claims_completed=f.total_claim_count,
+                bonus_unlocked=f.referral_bonus_paid,
+                flagged=f.referral_flagged,
+                joined_at=f.created_at,
+                earnings_gold=round(bonus_gold + claim_gold + deposit_gold, 4),
+                bonus_gold=bonus_gold,
+                claim_commission_gold=claim_gold,
+                deposit_commission_gold=deposit_gold,
+            )
+        )
+    return rows
 
 
 def _parse_referrer_telegram_id(referral_code: str | None) -> int | None:
@@ -586,21 +762,47 @@ def _total_deposited_usdt(db: Session, user_id: int) -> Decimal:
     return Decimal(total)
 
 def _compute_withdraw_cooldown_seconds(db: Session, user_id: int, now: datetime) -> int:
+    """24h cooldown measured from the last COMPLETED payout's
+    completion time (audit M1). A PENDING withdrawal blocks new
+    requests outright (see request_withdrawal), so it never needs to
+    feed the cooldown clock."""
     cutoff = ensure_utc(now) - timedelta(seconds=WITHDRAW_COOLDOWN_SECONDS)
     latest = db.execute(
         select(Withdrawal)
         .where(
             Withdrawal.user_id == user_id,
-            Withdrawal.status.in_(("PENDING", "COMPLETED")),
-            Withdrawal.created_at > cutoff,
+            Withdrawal.status == "COMPLETED",
+            Withdrawal.completed_at > cutoff,
         )
-        .order_by(Withdrawal.created_at.desc())
+        .order_by(Withdrawal.completed_at.desc())
         .limit(1)
     ).scalar_one_or_none()
-    if latest is None:
+    if latest is None or latest.completed_at is None:
         return 0
-    unlock_at = ensure_utc(latest.created_at) + timedelta(seconds=WITHDRAW_COOLDOWN_SECONDS)
+    unlock_at = ensure_utc(latest.completed_at) + timedelta(seconds=WITHDRAW_COOLDOWN_SECONDS)
     return max(0, int((unlock_at - ensure_utc(now)).total_seconds()))
+
+
+def _today_withdrawn_usdt(db: Session, user_id: int, now: datetime) -> Decimal:
+    """UTC-day withdrawal total for the daily limit (audit M1): payouts
+    completed today plus requests still pending from today."""
+    day_start = ensure_utc(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day_start + timedelta(days=1)
+    rows = db.execute(
+        select(Withdrawal).where(
+            Withdrawal.user_id == user_id,
+            Withdrawal.status.in_(("COMPLETED", "PENDING")),
+        )
+    ).scalars().all()
+    total = Decimal("0")
+    for w in rows:
+        if w.status == "COMPLETED":
+            when = w.completed_at or w.created_at
+        else:
+            when = w.created_at
+        if day_start <= ensure_utc(when) < day_end:
+            total += Decimal(w.amount_usdt)
+    return total
 
 
 def _compute_ad_cooldown_seconds(user: User, now: datetime) -> int:
@@ -610,9 +812,29 @@ def _compute_ad_cooldown_seconds(user: User, now: datetime) -> int:
     return max(0, int((unlock_at - ensure_utc(now)).total_seconds()))
 
 
+def _hold_fill_map_state(user_map: UserMap | None, now: datetime) -> tuple[int, int]:
+    """(progress, cooldown seconds) for one harbor's Hold Fill today.
+
+    Progress is per user+harbor (audit Low) and stamped with its UTC
+    date: a stamp from an earlier day reads as zero progress with no
+    cooldown, and the next ad rewrites the stamp."""
+    if user_map is None:
+        return 0, 0
+    today = ensure_utc(now).date()
+    if user_map.hold_fill_date != today:
+        return 0, 0
+    cooldown = 0
+    if user_map.hold_fill_last_ad_at is not None:
+        unlock_at = ensure_utc(user_map.hold_fill_last_ad_at) + timedelta(
+            seconds=HOLD_FILL_AD_COOLDOWN_SECONDS
+        )
+        cooldown = max(0, int((unlock_at - ensure_utc(now)).total_seconds()))
+    return min(user_map.hold_fill_progress, HOLD_FILL_ADS_REQUIRED), cooldown
+
+
 def _compute_hold_fill_cooldown_seconds(user: User, now: datetime) -> int:
-    """Instant Hold Fill ads run on their own short cooldown so the
-    10-ad sequence is watchable in one sitting."""
+    """Legacy user-level cooldown reader kept for compatibility; the
+    per-harbor cooldown lives in _hold_fill_map_state."""
     if user.hold_fill_last_ad_at is None:
         return 0
     unlock_at = ensure_utc(user.hold_fill_last_ad_at) + timedelta(
@@ -743,6 +965,7 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
             max(0, int((ensure_utc(free_crew_contracts[0].expires_at) - ensure_utc(now)).total_seconds()))
             if free_crew_contracts else 0
         )
+        map_hold_fill_progress, map_hold_fill_cooldown = _hold_fill_map_state(um, now)
         discount_active = (
             not unlocked
             and user.unlock_discount_map_id == m.id
@@ -792,12 +1015,53 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
                 active_contract_count=len(map_contracts),
                 free_crew_count=free_crew_count,
                 free_crew_remaining_seconds=free_crew_remaining,
+                hold_fill_progress=map_hold_fill_progress,
+                hold_fill_cooldown_remaining_seconds=map_hold_fill_cooldown,
             )
         )
 
     friends = db.execute(
         select(User).where(User.referred_by_id == user.id).order_by(User.created_at.desc()).limit(25)
     ).scalars().all()
+
+    # Real per-friend referral earnings from the commission ledger.
+    friend_earnings: dict[int, dict[str, Decimal]] = {}
+    if friends:
+        earning_rows = db.execute(
+            select(
+                ReferralCommission.friend_id,
+                ReferralCommission.source_type,
+                func.coalesce(func.sum(ReferralCommission.amount_gold), 0),
+            )
+            .where(ReferralCommission.referrer_id == user.id)
+            .group_by(ReferralCommission.friend_id, ReferralCommission.source_type)
+        ).all()
+        for friend_id, source_type, total in earning_rows:
+            bucket = friend_earnings.setdefault(
+                friend_id, {"bonus": Decimal("0"), "claim": Decimal("0"), "deposit": Decimal("0")}
+            )
+            if source_type in bucket:
+                bucket[source_type] += Decimal(total)
+
+    # Top-level Hold Fill mirrors the harbor the player most
+    # recently watched a Hold Fill ad for (per-harbor detail rides
+    # on each map entry).
+    current_hold_fill_progress, current_hold_fill_cooldown = 0, 0
+    _hf_candidates = [
+        um
+        for um in user_maps_list
+        if um.hold_fill_date == ensure_utc(now).date()
+        and um.hold_fill_last_ad_at is not None
+    ]
+    if _hf_candidates:
+        _hf_current = max(
+            _hf_candidates, key=lambda um: ensure_utc(um.hold_fill_last_ad_at)
+        )
+        current_hold_fill_progress, current_hold_fill_cooldown = _hold_fill_map_state(
+            _hf_current, now
+        )
+
+    streak = _streak_state(user, now)
 
     txs = db.execute(
         select(WalletTransaction)
@@ -861,9 +1125,9 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         max_free_crew_ads_per_day=MAX_FREE_CREW_ADS_PER_DAY,
         daily_hold_fill_ad_count=user.daily_hold_fill_ad_count,
         max_hold_fill_ads_per_day=MAX_HOLD_FILLS_PER_DAY,
-        hold_fill_progress=min(user.hold_fill_progress, HOLD_FILL_ADS_REQUIRED),
+        hold_fill_progress=current_hold_fill_progress,
         hold_fill_ads_required=HOLD_FILL_ADS_REQUIRED,
-        hold_fill_cooldown_remaining_seconds=_compute_hold_fill_cooldown_seconds(user, now),
+        hold_fill_cooldown_remaining_seconds=current_hold_fill_cooldown,
         daily_extra_treasure_ad_count=user.daily_extra_treasure_ad_count,
         max_extra_treasure_ads_per_day=MAX_EXTRA_TREASURE_ADS_PER_DAY,
         ad_cooldown_remaining_seconds=ad_cooldown_sec,
@@ -871,19 +1135,16 @@ def build_game_state(db: Session, user: User, now: datetime | None = None) -> Ga
         daily_streak_claimed_date=(
             user.daily_streak_claimed_date.isoformat() if user.daily_streak_claimed_date else None
         ),
+        streak_consecutive_days=streak["consecutive_days"],
+        streak_today_day=streak["today_day"],
+        streak_today_reward=float(streak["today_reward"]),
+        streak_claimed_today=streak["claimed_today"],
+        streak_restore_available=streak["restore_available"],
+        streak_broken_days=streak["broken_days"],
+        streak_ladder=[float(v) for v in STREAK_LADDER_UPGRADE_GOLD],
         last_withdraw_at=ensure_utc(latest_wd.created_at) if latest_wd else None,
         referral_link=f"{BOT_DEEP_LINK_BASE}{user.telegram_id}",
-        friends=[
-            ReferralFriendResponse(
-                telegram_id=f.telegram_id,
-                username=f.username,
-                claims_completed=f.total_claim_count,
-                bonus_unlocked=f.referral_bonus_paid,
-                flagged=f.referral_flagged,
-                joined_at=f.created_at,
-            )
-            for f in friends
-        ],
+        friends=_friend_responses(friends, friend_earnings),
         maps=map_responses,
         quests=quest_states,
         transactions=[
@@ -1235,7 +1496,8 @@ def claim_map_loot(
     - Enforces rewarded ad gate for solo Map 1 users at >= 5 daily claims.
     - Applies 80% gold_balance / 20% upgrade_gold_balance split.
     - Triggers +50 Gold referral bonus once friend completes 3 Hold Claims, plus
-      10% commission for 60 days post-signup into referrer's partner_balance.
+      10% commission on the claim's main Gold for 60 days post-signup into the
+      referrer's Gold balance (ledgered per claim, idempotent).
     """
     now = now or _now_utc()
     user = _lock_user(db, telegram_id)
@@ -1280,6 +1542,16 @@ def claim_map_loot(
     user.total_claim_count += 1
     user_map.stored_unclaimed_gold = Decimal("0")
     user_map.last_claimed_at = now
+    db.add(
+        ClaimLog(
+            user_id=user.id,
+            map_id=map_id,
+            claimed_gold=claimed_dec,
+            main_gold=main_share,
+            upgrade_gold=upgrade_share,
+            created_at=now,
+        )
+    )
 
     commission = Decimal("0")
     bonus_triggered = False
@@ -1288,22 +1560,39 @@ def claim_map_loot(
             select(User).where(User.id == user.referred_by_id).with_for_update()
         ).scalar_one_or_none()
         if referrer is not None and not user.referral_flagged:
-            # +50 Gold one-time bonus unlocked ONLY after 3 Hold Claims
+            # +50 Gold one-time bonus unlocked ONLY after 3 Hold Claims,
+            # credited straight to the referrer's Gold balance.
             if (
                 not user.referral_bonus_paid
                 and user.total_claim_count >= REFERRAL_REQUIRED_CLAIMS_FOR_BONUS
             ):
+                credited = _credit_referral_commission(
+                    db,
+                    referrer,
+                    user,
+                    source_type="bonus",
+                    source_ref="signup_bonus",
+                    amount=REFERRAL_SIGNUP_BONUS_GOLD,
+                    now=now,
+                )
                 user.referral_bonus_paid = True
-                referrer.partner_balance = Decimal(referrer.partner_balance) + REFERRAL_SIGNUP_BONUS_GOLD
-                bonus_triggered = True
+                bonus_triggered = credited > 0
 
-            # 10% claim commission for 60 days post-signup
+            # 10% commission on the claim's main Gold for 60 days
+            # post-signup, credited to the referrer's Gold balance.
             commission_cutoff = ensure_utc(user.created_at) + timedelta(
                 days=REFERRAL_COMMISSION_WINDOW_DAYS
             )
             if ensure_utc(now) <= commission_cutoff:
-                commission = to_gold_decimal(claimed_dec * REFERRAL_CLAIM_COMMISSION_RATE)
-                referrer.partner_balance = Decimal(referrer.partner_balance) + commission
+                commission = _credit_referral_commission(
+                    db,
+                    referrer,
+                    user,
+                    source_type="claim",
+                    source_ref=f"claim:{user.total_claim_count}",
+                    amount=main_share * REFERRAL_CLAIM_COMMISSION_RATE,
+                    now=now,
+                )
 
     db.commit()
     state = build_game_state(db, user, now)
@@ -1347,8 +1636,71 @@ def transfer_partner_balance(
     return build_game_state(db, user, now)
 
 
-AD_SESSION_MIN_WATCH_SECONDS = 8
+# Interim hardening (audit H1): a longer minimum watch, one
+# outstanding session per user+placement, and map binding on
+# redemption. Batch 3 adds the S2S half: every session carries an
+# unguessable Monetag ymid, and one shared credit state machine
+# (pending -> credited exactly once) serves both the interim client
+# redeem path and the Monetag postback path, so the two can never
+# double-credit. With AD_S2S_REQUIRED on, only a valued postback
+# credits; the client redeem call just reports the session state.
+AD_SESSION_MIN_WATCH_SECONDS = 20
 AD_SESSION_MAX_AGE_SECONDS = 600
+# Monetag retries a failed postback for ~38h; a valued postback
+# landing inside that window still credits a real watched ad.
+AD_POSTBACK_MAX_AGE_SECONDS = 48 * 3600
+
+ad_logger = logging.getLogger("pirate-fleet.ads")
+
+
+def issue_ad_session(
+    db: Session,
+    telegram_id: int,
+    placement: str,
+    map_id: int | None = None,
+    now: datetime | None = None,
+) -> tuple[str, str]:
+    """Issue a one-time ad-watch session: returns (session token,
+    Monetag ymid). The token is stored hashed; the ymid is the
+    unguessable per-show id the frontend hands to Monetag so its
+    S2S postback can be matched back to this exact session."""
+    now = now or _now_utc()
+    user = _lock_user(db, telegram_id)
+    _reset_daily_counters_if_needed(user, now)
+    # Fail fast so the player never watches an ad that cannot pay out
+    # (daily cap, cooldown, placement limit or ineligible map).
+    _validate_ad_placement(db, user, placement, map_id, now)
+    # One outstanding session per user+placement: issuing a new one
+    # burns every earlier unused token for that placement, so tokens
+    # cannot be stockpiled and redeemed in a burst.
+    outstanding = db.execute(
+        select(AdSession).where(
+            AdSession.user_id == user.id,
+            AdSession.placement == placement,
+            AdSession.used_at.is_(None),
+        )
+    ).scalars().all()
+    for old in outstanding:
+        old.used_at = ensure_utc(now)
+        if old.status == "pending":
+            old.status = "superseded"
+    token = secrets.token_urlsafe(32)
+    # uuid4 hex: 32 chars of [0-9a-f], inside Monetag's ymid charset
+    # (letters/digits/-_. — Monetag does not URL-encode the ymid).
+    ymid = uuid.uuid4().hex
+    db.add(
+        AdSession(
+            user_id=user.id,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            ymid=ymid,
+            status="pending",
+            placement=placement,
+            map_id=map_id,
+            created_at=now,
+        )
+    )
+    db.commit()
+    return token, ymid
 
 
 def create_ad_session(
@@ -1359,31 +1711,21 @@ def create_ad_session(
     now: datetime | None = None,
 ) -> str:
     """Issue a one-time ad-watch session token (stored hashed)."""
-    now = now or _now_utc()
-    user = _lock_user(db, telegram_id)
-    _reset_daily_counters_if_needed(user, now)
-    # Fail fast so the player never watches an ad that cannot pay out
-    # (daily cap, cooldown, placement limit or ineligible map).
-    _validate_ad_placement(db, user, placement, map_id, now)
-    token = secrets.token_urlsafe(32)
-    db.add(
-        AdSession(
-            user_id=user.id,
-            token_hash=hashlib.sha256(token.encode()).hexdigest(),
-            placement=placement,
-            map_id=map_id,
-            created_at=now,
-        )
-    )
-    db.commit()
+    token, _ymid = issue_ad_session(db, telegram_id, placement, map_id=map_id, now=now)
     return token
 
 
-def _check_ad_session(
-    db: Session, user: User, placement: str, session_token: str | None, now: datetime
+def _load_ad_session(
+    db: Session,
+    user: User,
+    placement: str,
+    session_token: str | None,
+    map_id: int | None = None,
 ) -> AdSession:
-    """Validate an ad session without burning it yet: right
-    user/placement, watched long enough, not expired, never used."""
+    """Load and lock the session a client redeem call names: it must
+    exist and belong to this user, placement and map. Status and
+    watch-time rules are the caller's job (they differ between the
+    interim client path and S2S mode)."""
     if not session_token:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -1393,30 +1735,35 @@ def _check_ad_session(
     row = db.execute(
         select(AdSession).where(AdSession.token_hash == token_hash).with_for_update()
     ).scalar_one_or_none()
-    if row is None or row.user_id != user.id or row.placement != placement or row.used_at is not None:
+    if (
+        row is None
+        or row.user_id != user.id
+        or row.placement != placement
+        or row.map_id != map_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid or already used ad session.",
         )
-    age = (ensure_utc(now) - ensure_utc(row.created_at)).total_seconds()
-    if age < AD_SESSION_MIN_WATCH_SECONDS:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Ad was not watched long enough.",
-        )
-    if age > AD_SESSION_MAX_AGE_SECONDS:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Ad session expired, please watch again.",
-        )
     return row
 
 
-def _redeem_ad_session(
-    db: Session, user: User, placement: str, session_token: str | None, now: datetime
-) -> None:
-    row = _check_ad_session(db, user, placement, session_token, now)
-    row.used_at = ensure_utc(now)
+def _ad_reward_status_response(
+    db: Session, user: User, placement: str, status_value: str, now: datetime
+) -> AdRewardResponse:
+    """A no-credit ad-reward answer carrying the fresh game state:
+    already_credited / pending / no_reward / rejected."""
+    state = build_game_state(db, user, now)
+    return AdRewardResponse(
+        placement=placement,
+        status=status_value,
+        reward_upgrade_gold=0.0,
+        reward_gold=0.0,
+        boost_expires_at=None,
+        ad_claim_credits=state.ad_claim_credits,
+        daily_ad_count=state.daily_ad_count,
+        state=state,
+    )
 
 
 AD_PLACEMENTS = (
@@ -1428,6 +1775,7 @@ AD_PLACEMENTS = (
     "free_crew",
     "hold_fill",
     "extra_treasure",
+    "streak_restore",
 )
 
 
@@ -1445,14 +1793,11 @@ def _validate_ad_placement(
     if placement not in AD_PLACEMENTS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ad placement")
     if placement == "hold_fill":
-        # Hold Fill ads are counted separately (10 ads = 1 fill/day) and
-        # use their own 10-second cooldown instead of the 2-minute one.
-        cooldown = _compute_hold_fill_cooldown_seconds(user, now)
-        if cooldown > 0:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Wait {cooldown}s before the next Hold Fill ad",
-            )
+        # Hold Fill ads are counted separately (3 ads = 1 fill/day)
+        # and use their own 10-second per-harbor cooldown instead of
+        # the 2-minute one; the cooldown is checked below once the
+        # target harbor row is locked.
+        pass
     else:
         if user.daily_ad_count >= MAX_TOTAL_ADS_PER_DAY:
             raise HTTPException(
@@ -1478,6 +1823,12 @@ def _validate_ad_placement(
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Daily Bonus already claimed today",
+            )
+    elif placement == "streak_restore":
+        if not _streak_state(user, now)["restore_available"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No broken streak to restore right now",
             )
     elif placement == "extra_treasure":
         if user.daily_treasure_ad_count < MAX_TREASURE_ADS_PER_DAY:
@@ -1526,6 +1877,12 @@ def _validate_ad_placement(
                     detail="Crew is already maxed on this harbor",
                 )
         elif placement == "hold_fill":
+            _hf_progress, _hf_cooldown = _hold_fill_map_state(user_map, now)
+            if _hf_cooldown > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Wait {_hf_cooldown}s before the next Hold Fill ad",
+                )
             if user.daily_hold_fill_ad_count >= MAX_HOLD_FILLS_PER_DAY:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -1583,16 +1940,20 @@ def process_ad_reward(
     now: datetime | None = None,
 ) -> AdRewardResponse:
     """
-    Rewarded ad reward callback (Monetag zone 12492096):
+    In-game ad reward redemption (Monetag zone 12492096). With
+    AD_S2S_REQUIRED off this is the interim credit path (session +
+    20s watch); with it on, this only reports the session state
+    and Monetag's valued postback (process_ad_postback) credits.
     - Enforces max 8 total ads/day (UTC reset) and 2-minute cooldown.
     - claim: +1 ad claim credit. treasure: 5/day, +500 Upgrade Gold.
     - boost: 3/day, 2x mining 1h on Maps 1 & 2.
     - daily_bonus: 1/day, +2,000 Upgrade Gold. extra_treasure: 1/day after the
       5 Treasure Ads, +250 Upgrade Gold.
     - free_crew: 2/day, +20 crew for 1h on the chosen harbor.
-    - hold_fill: watch 10 ads (10s cooldown, not counted in the 8/day
-      cap) to fill the current harbor's Hold; 1 fill/day, progress
-      is kept across days until the fill happens.
+    - hold_fill: watch 3 ads (15s cooldown, not counted in the 8/day
+      cap) to fill the chosen harbor's Hold; 1 fill/day. Progress is
+      per harbor and resets at UTC midnight, like every daily
+      counter.
     - unlock_discount: 20% off the chosen harbor unlock for 10 minutes,
       stored server-side and cleared on use.
     """
@@ -1606,13 +1967,20 @@ def process_ad_reward(
     _reset_daily_counters_if_needed(user, now)
 
     if transaction_id:
+        # Dedupe is scoped to this player (audit Low): another
+        # player's transaction_id neither blocks this reward nor
+        # leaks its amount into the response.
         dup = db.execute(
-            select(AdView).where(AdView.transaction_id == transaction_id)
+            select(AdView).where(
+                AdView.user_id == user.id,
+                AdView.transaction_id == transaction_id,
+            )
         ).scalar_one_or_none()
         if dup is not None:
             state = build_game_state(db, user, now)
             return AdRewardResponse(
                 placement=placement,
+                status="already_credited",
                 reward_upgrade_gold=float(dup.reward_gold),
                 boost_expires_at=None,
                 ad_claim_credits=state.ad_claim_credits,
@@ -1620,13 +1988,72 @@ def process_ad_reward(
                 state=state,
             )
 
-    # Session validity first (reused/forged token = 403), then placement
-    # eligibility, and only burn the token once both pass.
-    session_row = None
-    if require_session:
-        session_row = _check_ad_session(db, user, placement, session_token, now)
+    if not require_session:
+        # Internal/test-only direct credit; the HTTP layer always
+        # requires a session, and S2S mode closes this path too.
+        if settings.ad_s2s_required:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Ad rewards require server verification.",
+            )
+        return _apply_ad_reward(db, user, placement, map_id, transaction_id, now)
+
+    session_row = _load_ad_session(db, user, placement, session_token, map_id=map_id)
+    # One credit state machine for both paths: whichever of the
+    # client redeem or the Monetag postback arrives second finds
+    # the session already credited and credits nothing again.
+    if session_row.status == "credited":
+        return _ad_reward_status_response(db, user, placement, "already_credited", now)
+    if session_row.status in ("no_reward", "rejected"):
+        return _ad_reward_status_response(db, user, placement, session_row.status, now)
+    if session_row.status != "pending" or session_row.used_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or already used ad session.",
+        )
+    if settings.ad_s2s_required:
+        # S2S mode: the client's "valued" is UI-only. No credit
+        # here — Monetag's valued postback is the only credit path.
+        # Watch-time rules do not apply to a no-credit answer; the
+        # postback enforces caps and the 48h window at credit time.
+        return _ad_reward_status_response(db, user, placement, "pending", now)
+    # Interim client path: watched long enough, not expired. Then
+    # placement eligibility inside _apply_ad_reward, and the token
+    # burns only once both pass.
+    age = (ensure_utc(now) - ensure_utc(session_row.created_at)).total_seconds()
+    if age < AD_SESSION_MIN_WATCH_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ad was not watched long enough.",
+        )
+    if age > AD_SESSION_MAX_AGE_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ad session expired, please watch again.",
+        )
+    return _apply_ad_reward(
+        db, user, placement, map_id, transaction_id, now, session_row=session_row
+    )
+
+
+def _apply_ad_reward(
+    db: Session,
+    user: User,
+    placement: str,
+    map_id: int | None,
+    transaction_id: str | None,
+    now: datetime,
+    session_row: AdSession | None = None,
+) -> AdRewardResponse:
+    """The single credit core shared by the interim client redeem
+    and the Monetag postback. Re-validates caps/cooldown/placement
+    eligibility at credit time, flips the session pending ->
+    credited, applies the reward and commits once. Raises
+    HTTPException (nothing committed) when the reward cannot pay
+    out right now."""
     ctx = _validate_ad_placement(db, user, placement, map_id, now)
     if session_row is not None:
+        session_row.status = "credited"
         session_row.used_at = ensure_utc(now)
 
     reward_upgrade = Decimal("0")
@@ -1635,6 +2062,7 @@ def process_ad_reward(
     discount_expires: datetime | None = None
     free_crew_added = 0
     hold_filled = False
+    streak_restored = False
     free_crew_expires: datetime | None = None
     map_cfg = ctx.get("map_cfg")
     user_map = ctx.get("user_map")
@@ -1683,16 +2111,20 @@ def process_ad_reward(
         )
         user.daily_free_crew_ad_count += 1
     elif placement == "hold_fill":
-        user.hold_fill_progress += 1
-        user.hold_fill_last_ad_at = ensure_utc(now)
-        if user.hold_fill_progress >= HOLD_FILL_ADS_REQUIRED:
+        today_utc = ensure_utc(now).date()
+        if user_map.hold_fill_date != today_utc:
+            user_map.hold_fill_progress = 0
+            user_map.hold_fill_date = today_utc
+        user_map.hold_fill_progress += 1
+        user_map.hold_fill_last_ad_at = ensure_utc(now)
+        if user_map.hold_fill_progress >= HOLD_FILL_ADS_REQUIRED:
             _settle_expired_contracts(db, user_map, map_cfg, now)
             snapshot_accrue_user_map(user_map, map_cfg, now)
             cap = calc_hold_capacity(map_cfg.base_hold, user_map.hold_level)
             user_map.stored_unclaimed_gold = Decimal(cap)
             user_map.last_claimed_at = ensure_utc(now)
             user.daily_hold_fill_ad_count += 1
-            user.hold_fill_progress = 0
+            user_map.hold_fill_progress = 0
             hold_filled = True
     elif placement == "unlock_discount":
         discount_expires = ensure_utc(now) + timedelta(seconds=UNLOCK_DISCOUNT_TTL_SECONDS)
@@ -1700,6 +2132,15 @@ def process_ad_reward(
         user.unlock_discount_expires_at = discount_expires
     elif placement == "claim":
         user.ad_claim_credits += 1
+        user.ad_claim_credits_date = ensure_utc(now).date()
+    elif placement == "streak_restore":
+        # Bridge the one missed UTC day so today's check-in continues
+        # the run. No Gold is paid for the missed day itself; the
+        # player still claims today's ladder reward separately.
+        today_utc = ensure_utc(now).date()
+        user.daily_streak_claimed_date = today_utc - timedelta(days=1)
+        user.streak_restore_date = today_utc
+        streak_restored = True
 
     if placement != "hold_fill":
         user.daily_ad_count += 1
@@ -1715,10 +2156,38 @@ def process_ad_reward(
             created_at=now,
         )
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Concurrent duplicate (same player + transaction_id): the
+        # reward already landed exactly once; answer with the
+        # duplicate response instead of a 500 (audit Low).
+        db.rollback()
+        user = _lock_user(db, user.telegram_id)
+        dup = None
+        if transaction_id:
+            dup = db.execute(
+                select(AdView).where(
+                    AdView.user_id == user.id,
+                    AdView.transaction_id == transaction_id,
+                )
+            ).scalar_one_or_none()
+        if dup is None:
+            raise
+        state = build_game_state(db, user, now)
+        return AdRewardResponse(
+            placement=placement,
+            status="already_credited",
+            reward_upgrade_gold=float(dup.reward_gold),
+            boost_expires_at=None,
+            ad_claim_credits=state.ad_claim_credits,
+            daily_ad_count=state.daily_ad_count,
+            state=state,
+        )
     state = build_game_state(db, user, now)
     return AdRewardResponse(
         placement=placement,
+        status="credited",
         reward_upgrade_gold=float(reward_upgrade),
         reward_gold=float(reward_main),
         boost_expires_at=boost_until,
@@ -1726,12 +2195,168 @@ def process_ad_reward(
         discount_expires_at=discount_expires,
         free_crew_added=free_crew_added,
         free_crew_expires_at=free_crew_expires,
-        hold_fill_progress=state.hold_fill_progress,
+        hold_fill_progress=(
+            _hold_fill_map_state(user_map, now)[0]
+            if placement == "hold_fill"
+            else state.hold_fill_progress
+        ),
         hold_filled=hold_filled,
+        streak_restored=streak_restored,
         ad_claim_credits=state.ad_claim_credits,
         daily_ad_count=state.daily_ad_count,
         state=state,
     )
+
+def _log_ad_postback(outcome: str, **fields: object) -> None:
+    """One log line per postback. The secret and the raw query
+    string are never logged; estimated_price is publisher earnings
+    and is recorded for visibility only, never trusted."""
+    rendered = " ".join(f"{key}={value}" for key, value in fields.items())
+    ad_logger.info("ad postback outcome=%s %s", outcome, rendered)
+
+
+def process_ad_postback(
+    db: Session,
+    *,
+    secret: str | None,
+    ymid: str | None,
+    zone_id: str | None = None,
+    sub_zone_id: str | None = None,
+    request_var: str | None = None,
+    telegram_id: str | None = None,
+    event_type: str | None = None,
+    reward_event_type: str | None = None,
+    estimated_price: str | None = None,
+    now: datetime | None = None,
+) -> tuple[int, str]:
+    """Monetag S2S postback (audit H1+M9). Returns (HTTP status,
+    outcome). Monetag signs nothing and dedupes nothing: the static
+    secret authenticates the call, the ymid names the exact ad
+    session, and the session's pending -> credited transition is
+    the once-only credit. Placement, map and amounts always come
+    from the server-side session, never from postback params.
+
+    Response contract: 503 when no secret is configured
+    (fail-closed), 403 on secret mismatch, and 200 for everything
+    else — including unknown ymids and wrong zones — so Monetag
+    does not retry-storm us for events that will never credit.
+    Caps/cooldowns are re-enforced at credit time; a valued
+    postback that cannot pay out (cap full, cooldown, placement
+    no longer eligible) marks the session terminally `rejected`
+    and logs the reason, rather than staying pending across a UTC
+    day boundary. A valued postback credits at most once per
+    ymid: impression + click + retries all land on the same
+    session and only the first one credits.
+    """
+    now = now or _now_utc()
+    if not settings.ad_postback_secret:
+        ad_logger.warning("ad postback rejected: AD_POSTBACK_SECRET is not configured")
+        return 503, "not_configured"
+    if not secret or not hmac.compare_digest(
+        secret.encode("utf-8"), settings.ad_postback_secret.encode("utf-8")
+    ):
+        ad_logger.warning("ad postback rejected: secret mismatch")
+        return 403, "bad_secret"
+
+    log_fields = {
+        "ymid": ymid or "-",
+        "zone_id": zone_id or "-",
+        "event_type": event_type or "-",
+        "reward_event_type": reward_event_type or "-",
+        "estimated_price": estimated_price or "-",
+    }
+    if not ymid:
+        _log_ad_postback("missing_ymid", **log_fields)
+        return 200, "missing_ymid"
+    if str(zone_id or "") != str(settings.ad_zone_id):
+        _log_ad_postback("wrong_zone", **log_fields)
+        return 200, "wrong_zone"
+
+    row = db.execute(
+        select(AdSession).where(AdSession.ymid == ymid).with_for_update()
+    ).scalar_one_or_none()
+    if row is None:
+        _log_ad_postback("unknown_ymid", **log_fields)
+        return 200, "unknown_ymid"
+    user = db.execute(
+        select(User).where(User.id == row.user_id).with_for_update()
+    ).scalar_one_or_none()
+    if user is None:
+        _log_ad_postback("unknown_user", **log_fields)
+        return 200, "unknown_user"
+    log_fields["user_id"] = user.id
+    log_fields["placement"] = row.placement
+    if request_var and request_var != row.placement:
+        # The server session is authoritative; a mismatch is a
+        # frontend wiring bug worth seeing, not a credit blocker.
+        ad_logger.warning(
+            "ad postback request_var=%s differs from session placement=%s ymid=%s",
+            request_var,
+            row.placement,
+            ymid,
+        )
+    # telegram_id may arrive empty; identity comes from the ymid ->
+    # session mapping. A present-but-different telegram_id means
+    # this postback does not belong to the session's player.
+    if telegram_id and telegram_id.strip():
+        try:
+            postback_tg_id = int(telegram_id.strip())
+        except ValueError:
+            postback_tg_id = None
+        if postback_tg_id != user.telegram_id:
+            _log_ad_postback("telegram_mismatch", **log_fields)
+            return 200, "telegram_mismatch"
+
+    if row.status == "credited":
+        _log_ad_postback("duplicate", **log_fields)
+        return 200, "duplicate"
+    if row.status != "pending":
+        _log_ad_postback(f"terminal_{row.status}", **log_fields)
+        return 200, f"terminal_{row.status}"
+
+    if reward_event_type == "non_valued":
+        row.status = "no_reward"
+        row.used_at = ensure_utc(now)
+        db.commit()
+        _log_ad_postback("no_reward", **log_fields)
+        return 200, "no_reward"
+    if reward_event_type != "valued":
+        _log_ad_postback("ignored_event", **log_fields)
+        return 200, "ignored_event"
+
+    age = (ensure_utc(now) - ensure_utc(row.created_at)).total_seconds()
+    if age > AD_POSTBACK_MAX_AGE_SECONDS:
+        row.status = "expired"
+        row.used_at = ensure_utc(now)
+        db.commit()
+        _log_ad_postback("expired", **log_fields)
+        return 200, "expired"
+
+    _reset_daily_counters_if_needed(user, now)
+    try:
+        _apply_ad_reward(
+            db,
+            user,
+            row.placement,
+            row.map_id,
+            transaction_id=f"ymid:{ymid}",
+            now=now,
+            session_row=row,
+        )
+    except HTTPException as exc:
+        db.rollback()
+        fresh = db.execute(
+            select(AdSession).where(AdSession.ymid == ymid).with_for_update()
+        ).scalar_one_or_none()
+        if fresh is not None and fresh.status == "pending":
+            fresh.status = "rejected"
+            fresh.used_at = ensure_utc(now)
+            db.commit()
+        _log_ad_postback("rejected", reason=str(exc.detail), **log_fields)
+        return 200, "rejected"
+    _log_ad_postback("credited", **log_fields)
+    return 200, "credited"
+
 
 def deposit_usdt(
     db: Session,
@@ -1741,32 +2366,66 @@ def deposit_usdt(
     now: datetime | None = None,
     tx_hash: str | None = None,
     gross_amount_usdt: float | None = None,
+    provider_track_id: str | None = None,
 ) -> GameStateResponse:
     """
     Confirm USDT deposit ($1.00 min gross, $1 = 10,000 Gold; amount_usdt is
     the net credited after provider fees, gross_amount_usdt is what the
     player sent and is what the minimum is checked against):
     - Logs 70% Prize Pool / 10% Referral Pool / 20% Admin Net Margin in treasury_ledger.
-    - Credits 5% referral deposit commission to referrer's partner_balance.
+    - Credits 5% referral deposit commission to the referrer's Gold balance.
+
+    Every credit needs a dedupe key (audit H3): the chain tx_hash is
+    mandatory, and a provider track_id, when present, is unique in its
+    own column. A deposit with no tx_hash is rejected, never credited.
     """
     now = now or _now_utc()
-    if (gross_amount_usdt if gross_amount_usdt is not None else amount_usdt) < MIN_DEPOSIT_USDT - 0.001:
+    # No tolerance (audit Low): $0.999 is below the $1 minimum. The
+    # 6-decimal quantize only strips float dust, never real value.
+    gross_dec = Decimal(
+        str(gross_amount_usdt if gross_amount_usdt is not None else amount_usdt)
+    ).quantize(Decimal("0.000001"))
+    if gross_dec < Decimal(str(MIN_DEPOSIT_USDT)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Minimum deposit is $1.00 USDT",
         )
+    if not tx_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Deposit transaction hash is required",
+        )
     user = _lock_user(db, telegram_id)
-    if tx_hash:
-        existing = db.execute(
-            select(WalletTransaction).where(WalletTransaction.tx_hash == tx_hash)
+    existing = db.execute(
+        select(WalletTransaction).where(WalletTransaction.tx_hash == tx_hash)
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This deposit transaction was already credited",
+        )
+    if provider_track_id:
+        existing_track = db.execute(
+            select(WalletTransaction).where(
+                WalletTransaction.provider_track_id == provider_track_id
+            )
         ).scalar_one_or_none()
-        if existing is not None:
+        if existing_track is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This deposit transaction was already credited",
             )
-    gold_added = to_gold_decimal(amount_usdt * DEPOSIT_GOLD_PER_USDT)
-    usdt_dec = to_usdt_decimal(amount_usdt)
+    # Credit floors to whole cents (audit Low): sub-cent dust from
+    # provider fee reversal never becomes Gold.
+    usdt_dec = Decimal(str(amount_usdt)).quantize(
+        Decimal("0.01"), rounding=ROUND_FLOOR
+    )
+    if usdt_dec <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Minimum deposit is $1.00 USDT",
+        )
+    gold_added = to_gold_decimal(usdt_dec * DEPOSIT_GOLD_PER_USDT)
 
     user.gold_balance = Decimal(user.gold_balance) + gold_added
     tx = WalletTransaction(
@@ -1777,6 +2436,7 @@ def deposit_usdt(
         amount_gold=gold_added,
         status="Confirmed",
         tx_hash=tx_hash,
+        provider_track_id=provider_track_id,
         created_at=now,
     )
     db.add(tx)
@@ -1802,8 +2462,18 @@ def deposit_usdt(
             select(User).where(User.id == user.referred_by_id).with_for_update()
         ).scalar_one_or_none()
         if referrer is not None:
-            dep_comm = to_gold_decimal(gold_added * REFERRAL_DEPOSIT_COMMISSION_RATE)
-            referrer.partner_balance = Decimal(referrer.partner_balance) + dep_comm
+            # 5% deposit commission on the deposited Gold, credited to
+            # the referrer's Gold balance; the ledger key on the wallet
+            # transaction keeps it to exactly one credit per deposit.
+            _credit_referral_commission(
+                db,
+                referrer,
+                user,
+                source_type="deposit",
+                source_ref=f"wallet_tx:{tx.id}",
+                amount=gold_added * REFERRAL_DEPOSIT_COMMISSION_RATE,
+                now=now,
+            )
 
     db.commit()
     return build_game_state(db, user, now)
@@ -1817,17 +2487,22 @@ def request_withdrawal(
     amount_gold: float,
     now: datetime | None = None,
     via_ton_connect: bool = False,
+    ton_proof=None,
 ) -> GameStateResponse:
     """
     Protected USDT withdrawal (USDT-BEP20 / USDT-TON / USDT-Polygon):
     - Uses withdrawable gold_balance only (never upgrade_gold_balance).
     - Minimum 50,000 Gold ($1.00 USDT).
-    - Enforces highest unlocked map's daily_withdraw_limit_usd ($1..$25).
-    - Rejects if PENDING or COMPLETED withdrawal exists in the last 24 hours.
+    - Enforces highest unlocked map's daily_withdraw_limit_usd ($1..$25)
+      on the UTC day's COMPLETED+PENDING total plus the new amount.
+    - Rejects while another withdrawal is PENDING, and for 24 hours
+      after a payout completes (cooldown from completed_at).
     - Requires at least $10 total confirmed deposits before any withdrawal.
     - TON Connect payouts (connected wallet, USDT-TON only) take no fee
-      from the player; the owner covers the tiny network fee. Every
-      other path keeps its network fee.
+      from the player; the owner covers the tiny network fee. The
+      fee-free/auto path requires a verified ton_proof for the
+      destination wallet — the client flag alone never suffices.
+      Every other path keeps its network fee.
     """
     now = now or _now_utc()
     if via_ton_connect and network != "USDT-TON":
@@ -1846,15 +2521,49 @@ def request_withdrawal(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid {label} address. It must start with 0x and be 42 characters.",
         )
-    if network == "USDT-TON" and not (
-        re.fullmatch(r"[UE]Q[A-Za-z0-9_-]{46}", addr)
-        or re.fullmatch(r"-?\d+:[0-9a-fA-F]{64}", addr)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid TON address. Please check and paste it again.",
-        )
+    if network == "USDT-TON":
+        # Full CRC validation (audit Low): a regex-shaped address
+        # with a bad checksum would deduct Gold for a payout that
+        # can never land.
+        from src.services.tonconnect import normalize_ton_address
+
+        if normalize_ton_address(addr) is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid TON address. Please check and paste it again.",
+            )
     user = _lock_user(db, telegram_id)
+
+    if via_ton_connect:
+        # Fee-free + auto-payout only to a wallet whose ownership the
+        # player just proved, and only to that same wallet.
+        from src.services.tonconnect import normalize_ton_address, verify_ton_proof
+
+        if ton_proof is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Reconnect your TON wallet to withdraw without a fee.",
+            )
+        proven_raw = verify_ton_proof(db, user, ton_proof, now)
+        if normalize_ton_address(addr) != proven_raw:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Fee-free withdrawal is available only to your connected TON wallet.",
+            )
+
+    pending = db.execute(
+        select(Withdrawal).where(
+            Withdrawal.user_id == user.id, Withdrawal.status == "PENDING"
+        )
+    ).scalar_one_or_none()
+    if pending is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "WITHDRAW_PENDING",
+                "message": "You already have a withdrawal in progress. Please wait for it to complete.",
+            },
+        )
 
     total_deposited = _total_deposited_usdt(db, user.id)
     if total_deposited < MIN_DEPOSIT_FOR_WITHDRAW_USDT:
@@ -1894,6 +2603,9 @@ def request_withdrawal(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Insufficient withdrawable Gold",
         )
+    # The deduction below is a conditional UPDATE, not this read:
+    # concurrent requests can never deduct more than the balance
+    # even if a future code path forgets the row lock (audit M3).
 
     unlocked_map_ids = db.execute(
         select(UserMap.map_id).where(UserMap.user_id == user.id)
@@ -1934,13 +2646,24 @@ def request_withdrawal(
                 f"at least ${MIN_NET_WITHDRAW_USDT} must remain."
             ),
         )
-    if usdt_amount > Decimal(daily_limit_usd):
+    if _today_withdrawn_usdt(db, user.id, now) + usdt_amount > Decimal(daily_limit_usd):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Exceeds your map-tier daily withdrawal limit of ${daily_limit_usd} USDT",
         )
 
-    user.gold_balance = Decimal(user.gold_balance) - gold_dec
+    deducted = db.execute(
+        update(User)
+        .where(User.id == user.id, User.gold_balance >= gold_dec)
+        .values(gold_balance=User.gold_balance - gold_dec)
+    )
+    if deducted.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Insufficient withdrawable Gold",
+        )
+    db.expire(user, ["gold_balance"])
     withdrawal = Withdrawal(
         user_id=user.id,
         amount_gold=gold_dec,
@@ -2146,24 +2869,27 @@ def claim_daily_streak(
     telegram_id: int,
     now: datetime | None = None,
 ) -> GameStateResponse:
-    """Claim once-per-UTC-day check-in streak bonus into upgrade_gold_balance."""
+    """Claim today's check-in reward from the 7-day streak ladder.
+
+    One claim per UTC day. The ladder day follows the player's running
+    streak (Day 1..7, then wraps); a gap of 2+ days restarts at Day 1
+    unless the streak was restored with a rewarded ad (see the
+    streak_restore ad placement). Storage keeps the original column
+    semantics, so streaks earned before the ladder carry over.
+    """
     now = now or _now_utc()
     today_utc = ensure_utc(now).date()
     user = _lock_user(db, telegram_id)
-    if user.daily_streak_claimed_date == today_utc:
+    streak = _streak_state(user, now)
+    if streak["claimed_today"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Daily streak already claimed today",
         )
-    # A missed day resets the streak instead of letting it grow forever.
-    if (
-        user.daily_streak_claimed_date is not None
-        and (today_utc - user.daily_streak_claimed_date).days > 1
-    ):
-        user.daily_streak = 1
-    bonus = Decimal(min(100, user.daily_streak * 15 + 10))
+    bonus = streak["today_reward"]
     user.upgrade_gold_balance = Decimal(user.upgrade_gold_balance) + bonus
-    user.daily_streak += 1
+    # Stored value stays "consecutive days claimed including today, +1".
+    user.daily_streak = streak["consecutive_days"] + 2
     user.daily_streak_claimed_date = today_utc
     db.commit()
     return build_game_state(db, user, now)
@@ -2261,6 +2987,7 @@ def dev_reset_user(
     user.daily_extra_treasure_ad_count = 0
     user.hold_fill_progress = 0
     user.hold_fill_last_ad_at = None
+    user.ad_claim_credits_date = None
     user.unlock_discount_map_id = None
     user.unlock_discount_expires_at = None
     user.total_ad_count = 0
