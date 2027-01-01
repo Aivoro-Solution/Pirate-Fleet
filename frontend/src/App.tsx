@@ -96,6 +96,8 @@ export function App() {
   const {
     state,
     isBackendConnected,
+    backendStatus,
+    retryBackend,
     nowMs,
     activeHarbor,
     activeProgress,
@@ -122,6 +124,7 @@ export function App() {
     holdPercent,
     claimBooty,
     watchRewardedAd,
+    adProcessing,
     claimDailyStreak,
     switchHarbor,
     selectHarbor,
@@ -158,10 +161,8 @@ export function App() {
     : null;
 
   const todayUtc = new Date(nowMs).toISOString().slice(0, 10);
-  const dailyStreakClaimedToday = state.dailyStreakClaimedDate === todayUtc;
-  const streakBonus = dailyStreakClaimedToday
-    ? null
-    : Math.min(100, state.dailyStreak * 15 + 10);
+  const dailyStreakClaimedToday =
+    state.streakClaimedToday || state.dailyStreakClaimedDate === todayUtc;
   const dailyBonusAdReady = state.dailyBonusAdCount < 1 && state.dailyAdCount < 8;
 
   const handleGoHome = () => {
@@ -243,6 +244,42 @@ export function App() {
           onOpenSettings={handleToggleProfile}
         />
 
+        {/* Web Preview banner: outside Telegram every number on screen is
+            preview gameplay, never a real account. In-flow (not an overlay)
+            so it takes its own height between the HUD and main and can never
+            cover the harbor pill or tab headings. */}
+        {!tgUser.isTelegramEnv && (
+          <div className="pointer-events-none relative z-30 flex justify-center px-2.5 pt-1.5">
+            <span className="rounded-full border border-cyan-300/50 bg-[#071a33]/85 px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest text-cyan-100 backdrop-blur-md">
+              Web Preview — open in Telegram to play
+            </span>
+          </div>
+        )}
+
+        {/* Expired Telegram session: retrying cannot heal it, so there
+            is deliberately no Try again button — reopening is the fix. */}
+        <AnimatePresence>
+          {backendStatus === 'expired' && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 px-5 backdrop-blur-xs"
+            >
+              <motion.div
+                initial={{ scale: 0.9, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.9 }}
+                className="pf-panel w-full max-w-[300px] rounded-3xl p-5 text-center"
+              >
+                <p className="text-sm font-bold leading-relaxed text-white">
+                  Your session expired. Please close and reopen the game.
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Captain's Log Modal: Profile, Ranking, Contacts, Language & User Guide */}
         <AnimatePresence>
           {menuSection && (
@@ -250,6 +287,8 @@ export function App() {
               initialSection={menuSection}
               tgUser={tgUser}
               isBackendConnected={isBackendConnected}
+              backendStatus={backendStatus}
+              onRetryBackend={retryBackend}
               goldBalance={state.goldBalance}
               upgradeGoldBalance={state.upgradeGoldBalance}
               partnerBalance={state.partnerBalance}
@@ -298,9 +337,12 @@ export function App() {
                   <button
                     type="button"
                     onClick={handleCompleteRewardedAd}
-                    className="btn-green w-full rounded-2xl py-2.5 font-display text-xs cursor-pointer active:scale-95"
+                    disabled={adProcessing}
+                    className="btn-green w-full rounded-2xl py-2.5 font-display text-xs cursor-pointer active:scale-95 disabled:opacity-70"
                   >
-                    WATCH AD & CLAIM {liveUnclaimedBooty.toFixed(4)} G
+                    {adProcessing
+                      ? 'REWARD PROCESSING…'
+                      : `WATCH AD & CLAIM ${liveUnclaimedBooty.toFixed(4)} G`}
                   </button>
                   <button
                     type="button"
@@ -315,8 +357,16 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* Main area: home scene overlay or full-screen tab */}
-        <main className="relative z-20 min-h-0 flex-1">
+        {/* Main area: home scene overlay or full-screen tab.
+            On home, main must not eat pointer events: the locked-harbor
+            overlay (Watch Ad — 20% OFF) lives in HarborScene below main,
+            and HomeScreen's own interactive children opt back in with
+            pointer-events-auto. */}
+        <main
+          className={`relative z-20 min-h-0 flex-1 ${
+            activeTab === null ? 'pointer-events-none' : ''
+          }`}
+        >
           <AnimatePresence mode="wait">
             {activeTab ? (
               <motion.section
@@ -375,8 +425,14 @@ export function App() {
                     activeHarbor={activeHarbor}
                     isCurrentHarborUnlocked={isCurrentHarborUnlocked}
                     quests={state.quests}
-                    dailyStreak={state.dailyStreak}
                     dailyStreakClaimedToday={dailyStreakClaimedToday}
+                    streakConsecutiveDays={state.streakConsecutiveDays}
+                    streakTodayDay={state.streakTodayDay}
+                    streakTodayReward={state.streakTodayReward}
+                    streakRestoreAvailable={state.streakRestoreAvailable}
+                    streakBrokenDays={state.streakBrokenDays}
+                    streakLadder={state.streakLadder}
+                    onRestoreStreak={() => void watchRewardedAd('streak_restore', activeHarbor.id)}
                     dailyAdCount={state.dailyAdCount}
                     dailyTreasureAdCount={state.dailyTreasureAdCount}
                     dailyBoostAdCount={state.dailyBoostAdCount}
@@ -393,6 +449,7 @@ export function App() {
                     onClaimQuest={claimQuest}
                     onClaimDailyStreak={claimDailyStreak}
                     onWatchAd={watchRewardedAd}
+                    adProcessing={adProcessing}
                   />
                 )}
 
@@ -406,6 +463,9 @@ export function App() {
                     treasuryLedger={state.treasuryLedger}
                     onSubmitTx={submitWalletTx}
                     onGameStateUpdate={applyApiGameState}
+                    isPreview={!tgUser.isTelegramEnv}
+                    backendStatus={backendStatus}
+                    onRetryBackend={retryBackend}
                   />
                 )}
 
@@ -415,6 +475,9 @@ export function App() {
                     partnerBalance={state.partnerBalance}
                     crewMates={state.crewMates}
                     onClaimPartnerBonus={claimPartnerBonus}
+                    isPreview={!tgUser.isTelegramEnv}
+                    backendStatus={backendStatus}
+                    onRetryBackend={retryBackend}
                   />
                 )}
               </motion.section>
@@ -440,7 +503,7 @@ export function App() {
                   timeToFullSeconds={timeToFullSeconds}
                   requiresAd={requiresAdForClaim}
                   freeClaimsRemaining={freeClaimsRemaining}
-                  streakBonus={streakBonus}
+                  streakClaimedToday={dailyStreakClaimedToday}
                   dailyBonusAdReady={dailyBonusAdReady}
                   hireCrewCost={bulkHireCosts[1]}
                   bulkHireCosts={bulkHireCosts}
@@ -458,7 +521,6 @@ export function App() {
                   onOpenHarbors={() => handleOpenTab('harbors')}
                   onHireCrew={hireCrew}
                   onUpgradeHold={upgradeHold}
-                  onClaimStreak={() => void claimDailyStreak()}
                   onWatchDailyBonus={() => void watchRewardedAd('daily_bonus', activeHarbor.id)}
                   onClaim={claimBooty}
                   onRequireAd={() => setShowAdGate(true)}
