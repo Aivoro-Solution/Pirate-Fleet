@@ -625,7 +625,7 @@ export function CaptainHubModal({
                 },
                 {
                   title: '4. Ad Rewards & Fair-Play Limits',
-                  body: 'Solo Map 1 players get 5 free claims/UTC day (6th+ needs a rewarded ad). Treasure Ads pay +500 Upgrade Gold (5/day), the Daily Bonus ad pays +2,000 Upgrade Gold (1/day), Free Crew adds +20 crew for 1h (2/day), 2x Boost runs 1h on Maps 1–2 (3/day), and Instant Hold Fill fills your Hold after 3 ads (once a day). Max 8 ads/day with a 15s cooldown (Hold Fill ads also use a 15s cooldown and do not count toward the 8).',
+                  body: 'Solo Map 1 players get 5 free claims/UTC day (6th+ needs a rewarded ad). Treasure Ads pay +500 Upgrade Gold (5/day), the Daily Bonus ad pays +2,000 Upgrade Gold (1/day), Free Crew adds +5 crew for 1h (2/day), 2x Boost runs 1h on Maps 1–2 (3/day), and Instant Hold Fill fills your Hold after 3 ads (once a day). Max 8 ads/day with a 15s cooldown (Hold Fill ads also use a 15s cooldown and do not count toward the 8).',
                 },
                 {
                   title: '5. Referral Program (@piratefleetx_bot)',
