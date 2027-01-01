@@ -17,6 +17,13 @@ export const REFERRAL_COMMISSION_WINDOW_DAYS = 60;
 export const REFERRAL_DEPOSIT_COMMISSION_RATE = 0.05;
 export const MIN_PARTNER_TRANSFER_GOLD = 1.0;
 
+// 7-day check-in streak ladder (Upgrade Gold, one reward per UTC day).
+// After Day 7 the cycle wraps back to Day 1.
+export const STREAK_LADDER_UPGRADE_GOLD = [200, 400, 600, 900, 1200, 1600, 2000] as const;
+
+export const streakRewardForDay = (day: number): number =>
+  STREAK_LADDER_UPGRADE_GOLD[Math.min(7, Math.max(1, day)) - 1];
+
 export const MAX_HOLD_LEVEL = 10;
 export const CREW_CONTRACT_DAYS = 90;
 export const FREE_DAILY_CLAIM_LIMIT = 5;
@@ -28,14 +35,14 @@ export const MAX_DAILY_BONUS_ADS_PER_DAY = 1;
 export const DAILY_BONUS_AD_REWARD_GOLD = 2000;
 export const MAX_FREE_CREW_ADS_PER_DAY = 2;
 export const FREE_CREW_AD_CREW = 20;
-export const HOLD_FILL_ADS_REQUIRED = 10;
+export const HOLD_FILL_ADS_REQUIRED = 3;
 export const MAX_HOLD_FILLS_PER_DAY = 1;
-export const HOLD_FILL_AD_COOLDOWN_SECONDS = 10;
+export const HOLD_FILL_AD_COOLDOWN_SECONDS = 15;
 export const MAX_EXTRA_TREASURE_ADS_PER_DAY = 1;
 export const EXTRA_TREASURE_AD_REWARD_GOLD = 250;
 export const UNLOCK_DISCOUNT_RATE = 0.2;
 export const MIN_DEPOSIT_FOR_WITHDRAW_USDT = 10;
-export const AD_COOLDOWN_SECONDS = 120;
+export const AD_COOLDOWN_SECONDS = 15;
 export const BOOST_DURATION_SECONDS = 3600;
 export const BOOST_ELIGIBLE_MAP_IDS = [1, 2];
 
