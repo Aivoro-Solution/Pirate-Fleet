@@ -106,13 +106,13 @@ def test_extra_treasure_only_after_five_treasure_ads(db_session):
     assert exc.value.status_code == 429
 
 
-def test_free_crew_adds_20_for_one_hour_and_expires(db_session):
+def test_free_crew_adds_5_for_one_hour_and_expires(db_session):
     game_service.init_or_get_user(db_session, telegram_id=903, username="crew", now=T0)
     res = _watch(db_session, 903, "free_crew", map_id=1)
-    assert res.free_crew_added == 20
+    assert res.free_crew_added == 5
     map_state = res.state.maps[0]
-    assert map_state.crew_count == 30  # 10 starter + 20 free
-    assert map_state.free_crew_count == 20
+    assert map_state.crew_count == 15  # 10 starter + 5 free
+    assert map_state.free_crew_count == 5
 
     user = _user(db_session, 903)
     contract = (
@@ -120,7 +120,7 @@ def test_free_crew_adds_20_for_one_hour_and_expires(db_session):
         .filter_by(user_id=user.id, map_id=1, kind="ad_free")
         .one()
     )
-    assert contract.quantity == 20
+    assert contract.quantity == 5
 
     # After expiry the crew is settled back down.
     after = T0 + timedelta(hours=2)
