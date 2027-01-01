@@ -39,6 +39,18 @@ REFERRAL_DEPOSIT_COMMISSION_RATE = Decimal("0.05")
 REFERRAL_IP_FLAG_THRESHOLD = 3
 MIN_PARTNER_TRANSFER_GOLD = Decimal("1.0000")
 
+# 7-day check-in streak ladder (Upgrade Gold, one reward per UTC day).
+# After Day 7 the cycle wraps back to Day 1.
+STREAK_LADDER_UPGRADE_GOLD = (
+    Decimal("200"),
+    Decimal("400"),
+    Decimal("600"),
+    Decimal("900"),
+    Decimal("1200"),
+    Decimal("1600"),
+    Decimal("2000"),
+)
+
 MAX_HOLD_LEVEL = 10
 CREW_CONTRACT_DAYS = 90
 FREE_DAILY_CLAIM_LIMIT = 5
@@ -53,14 +65,14 @@ FREE_CREW_AD_CREW = 20
 FREE_CREW_AD_DURATION_SECONDS = 3600
 # Instant Hold Fill: watch this many ads to fill the current Hold once;
 # these ads do not count toward MAX_TOTAL_ADS_PER_DAY.
-HOLD_FILL_ADS_REQUIRED = 10
+HOLD_FILL_ADS_REQUIRED = 3
 MAX_HOLD_FILLS_PER_DAY = 1
-HOLD_FILL_AD_COOLDOWN_SECONDS = 10
+HOLD_FILL_AD_COOLDOWN_SECONDS = 15
 MAX_EXTRA_TREASURE_ADS_PER_DAY = 1
 EXTRA_TREASURE_AD_REWARD_GOLD = Decimal("250")
 UNLOCK_DISCOUNT_RATE = Decimal("0.20")
 UNLOCK_DISCOUNT_TTL_SECONDS = 600
-AD_COOLDOWN_SECONDS = 120
+AD_COOLDOWN_SECONDS = 15
 BOOST_DURATION_SECONDS = 3600
 BOOST_ELIGIBLE_MAP_IDS = {1, 2}
 
