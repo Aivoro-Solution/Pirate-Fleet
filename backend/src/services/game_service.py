@@ -1949,7 +1949,7 @@ def process_ad_reward(
     - boost: 3/day, 2x mining 1h on Maps 1 & 2.
     - daily_bonus: 1/day, +2,000 Upgrade Gold. extra_treasure: 1/day after the
       5 Treasure Ads, +250 Upgrade Gold.
-    - free_crew: 2/day, +20 crew for 1h on the chosen harbor.
+    - free_crew: 2/day, +5 crew for 1h on the chosen harbor.
     - hold_fill: watch 3 ads (15s cooldown, not counted in the 8/day
       cap) to fill the chosen harbor's Hold; 1 fill/day. Progress is
       per harbor and resets at UTC midnight, like every daily
