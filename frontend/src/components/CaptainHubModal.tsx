@@ -6,6 +6,7 @@ import {
   Crown,
   Globe,
   Headphones,
+  Loader2,
   MessageSquare,
   Music,
   Volume2,
@@ -15,13 +16,14 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiLeaderboardResponse,
   createSupportTicketApi,
   getLeaderboardApi,
 } from '../services/api';
 import { openTelegramUrl, TelegramUserContext } from '../services/telegram';
+import { BackendStatus } from '../types/game';
 import { AppLanguage, LANGUAGE_OPTIONS, TranslationBundle } from '../utils/i18n';
 
 export type CaptainMenuSection = 'profile' | 'ranking' | 'contacts' | 'language' | 'guide';
@@ -30,6 +32,8 @@ interface CaptainHubModalProps {
   initialSection: CaptainMenuSection;
   tgUser: TelegramUserContext;
   isBackendConnected: boolean;
+  backendStatus?: BackendStatus;
+  onRetryBackend?: () => void;
   goldBalance: number;
   upgradeGoldBalance: number;
   partnerBalance: number;
@@ -60,6 +64,8 @@ export function CaptainHubModal({
   initialSection,
   tgUser,
   isBackendConnected,
+  backendStatus = 'connected',
+  onRetryBackend,
   goldBalance,
   upgradeGoldBalance,
   partnerBalance,
@@ -84,27 +90,33 @@ export function CaptainHubModal({
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardFailed, setLeaderboardFailed] = useState(false);
 
+  const loadLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      const data = await getLeaderboardApi(20);
+      setLiveLeaderboard(data);
+      setLeaderboardFailed(false);
+    } catch {
+      setLeaderboardFailed(true);
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isBackendConnected) return;
-    let active = true;
-    setLeaderboardLoading(true);
-    void getLeaderboardApi(20)
-      .then((data) => {
-        if (active) {
-          setLiveLeaderboard(data);
-          setLeaderboardFailed(false);
-        }
-      })
-      .catch(() => {
-        if (active) setLeaderboardFailed(true);
-      })
-      .finally(() => {
-        if (active) setLeaderboardLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isBackendConnected]);
+    void loadLeaderboard();
+  }, [isBackendConnected, loadLeaderboard]);
+
+  // Try again reconnects the backend first when it never connected;
+  // once connected it simply refetches the leaderboard.
+  const handleRetryRanking = useCallback(() => {
+    if (!isBackendConnected) {
+      onRetryBackend?.();
+      return;
+    }
+    void loadLeaderboard();
+  }, [isBackendConnected, loadLeaderboard, onRetryBackend]);
 
   const pirateRank = RANKS[Math.min(RANKS.length - 1, Math.max(0, unlockedCount - 1))];
   const myTotalGold = Number((goldBalance + upgradeGoldBalance).toFixed(2));
@@ -126,10 +138,20 @@ export function CaptainHubModal({
     liveLeaderboard?.current_user_rank ?? leaderboard.find((x) => x.isMe)?.rank ?? null;
   const myRankLabel = myRank !== null ? `#${myRank}` : leaderboardLoading ? '...' : '-';
 
+  const isPreview = !tgUser.isTelegramEnv;
+
   const handleSendSupport = async () => {
     const trimmed = supportMsg.trim();
     if (!trimmed) return;
-    if (isBackendConnected && trimmed.length >= 3) {
+    if (!isBackendConnected) {
+      // No account connection: never fake a submitted ticket.
+      setTicketSent(
+        'Support tickets need the Telegram app. Open Pirate Fleet in Telegram or message @PirateFleetSupport.'
+      );
+      window.setTimeout(() => setTicketSent(null), 4500);
+      return;
+    }
+    if (trimmed.length >= 3) {
       try {
         const res = await createSupportTicketApi(supportTopic, trimmed);
         setSupportMsg('');
@@ -137,13 +159,10 @@ export function CaptainHubModal({
         window.setTimeout(() => setTicketSent(null), 3500);
         return;
       } catch {
-        // Fallback below if transient network failure
+        setTicketSent('Could not send your ticket. Please try again.');
+        window.setTimeout(() => setTicketSent(null), 3500);
       }
     }
-    const ticketId = `PF-${Math.floor(100000 + Math.random() * 900000)}`;
-    setSupportMsg('');
-    setTicketSent(`Ticket #${ticketId} submitted (${supportTopic}).`);
-    window.setTimeout(() => setTicketSent(null), 3000);
   };
 
   const SECTIONS: { id: CaptainMenuSection; label: string; Icon: typeof User }[] = [
@@ -214,6 +233,34 @@ export function CaptainHubModal({
         <div className="flex-1 overflow-y-auto pirate-scroll pr-0.5 space-y-2.5 max-h-[430px]">
           {section === 'profile' && (
             <div className="space-y-2.5">
+              {isPreview ? (
+                <div className="pf-card rounded-3xl px-4 py-6 text-center">
+                  <Anchor className="mx-auto h-9 w-9 text-amber-300/80" />
+                  <p className="mt-2 font-display text-[14px] text-white">Web Preview</p>
+                  <p className="mt-1 text-[11px] font-bold leading-snug text-sky-100/75">
+                    Open Pirate Fleet in Telegram to see your captain profile, rank and balances.
+                  </p>
+                </div>
+              ) : (
+                <>
+              {backendStatus === 'loading' && (
+                <div className="pf-card mb-2 flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-center text-[11px] font-bold text-sky-100/85">
+                  <Loader2 className="h-4 w-4 animate-spin text-sky-300/80" />
+                  Loading your profile…
+                </div>
+              )}
+              {backendStatus === 'failed' && (
+                <div className="pf-card mb-2 rounded-2xl px-3 py-2.5 text-center text-[11px] font-bold text-sky-100/85">
+                  <p>Could not load your profile. Check your connection and try again.</p>
+                  <button
+                    type="button"
+                    onClick={onRetryBackend}
+                    className="btn-gold mt-2 rounded-2xl px-5 py-2 font-display text-[11px] active:scale-95 transition-transform cursor-pointer"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
               <div className="pf-card flex items-center gap-3 rounded-3xl p-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-amber-400 bg-[#0a2547] shadow-md">
                   <Anchor className="h-6 w-6 text-amber-300" strokeWidth={2.5} />
@@ -273,6 +320,8 @@ export function CaptainHubModal({
                   </p>
                 </div>
               </div>
+                </>
+              )}
 
               <div className="pf-card rounded-3xl p-3">
                 <p className="mb-2 font-display text-xs tracking-wide text-white text-outline-dark">
@@ -351,18 +400,38 @@ export function CaptainHubModal({
                   YOUR LIVE FLEET RANK
                 </span>
                 <span className="font-display text-sm text-yellow-300 text-outline-gold">
-                  {myRankLabel} • {myTotalGold.toLocaleString('en-US')} G
+                  {isBackendConnected
+                    ? `${myRankLabel} • ${myTotalGold.toLocaleString('en-US')} G`
+                    : '—'}
                 </span>
               </div>
 
               <div className="space-y-1.5">
                 {leaderboard.length === 0 && (
                   <div className="pf-card rounded-2xl px-3 py-3 text-center text-[11px] font-bold text-sky-100/85">
-                    {leaderboardLoading
-                      ? 'Loading live rankings...'
-                      : leaderboardFailed || !isBackendConnected
-                        ? 'Live rankings are unavailable right now.'
-                        : 'No captains on the leaderboard yet.'}
+                    {isPreview ? (
+                      'Live rankings are unavailable right now.'
+                    ) : backendStatus === 'loading' || leaderboardLoading ? (
+                      <span className="flex items-center justify-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-sky-300/80" />
+                        Loading live rankings...
+                      </span>
+                    ) : backendStatus === 'failed' || leaderboardFailed ? (
+                      <>
+                        <p>
+                          Could not load live rankings. Check your connection and try again.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleRetryRanking}
+                          className="btn-gold mt-2.5 rounded-2xl px-5 py-2 font-display text-[11px] active:scale-95 transition-transform cursor-pointer"
+                        >
+                          Try again
+                        </button>
+                      </>
+                    ) : (
+                      'No captains on the leaderboard yet.'
+                    )}
                   </div>
                 )}
                 {leaderboard.map((row) => (
@@ -548,7 +617,7 @@ export function CaptainHubModal({
                 },
                 {
                   title: '2. Deposit & Withdrawal Protection (1:5)',
-                  body: 'Deposit via USDT-BEP20 or USDT-TON at $1 = 10,000 Gold (min $1). Withdraw as USDT on BEP20, TON or Polygon at 50,000 Gold = $1 (min $1). Daily limits scale from $1/day (Small Harbor) up to $25/day (El Dorado) with a 24h cooldown.',
+                  body: 'Deposit at 10,000 Gold per 1 USDT (minimum $1; USDT-TRC20 minimum $5). Withdrawals unlock after $10 total deposits and convert back at 50,000 Gold = $1 (minimum $1). Daily limits run $1–$25 by your highest harbor, with a 24h cooldown and a $0.50 minimum received after fee. Fees: connected TON wallet — no fee; BEP20 — $0.25; Polygon — $0.20; TON without a connected wallet — $0.25. TON Connect payouts are automatic up to $5 per day in total; above that they are reviewed and sent manually.',
                 },
                 {
                   title: '3. Sequential Harbors, Holds & 90-Day Crew',
@@ -556,11 +625,11 @@ export function CaptainHubModal({
                 },
                 {
                   title: '4. Ad Rewards & Fair-Play Limits',
-                  body: 'Solo Map 1 players get 5 free claims/UTC day (6th+ needs a rewarded ad). Watch Treasure Ads (+40 Upgrade Gold, 5/day) and 2x Boost Ads (1h on Maps 1–2, 3/day). Max 8 ads/day with 2m cooldown.',
+                  body: 'Solo Map 1 players get 5 free claims/UTC day (6th+ needs a rewarded ad). Treasure Ads pay +500 Upgrade Gold (5/day), the Daily Bonus ad pays +2,000 Upgrade Gold (1/day), Free Crew adds +20 crew for 1h (2/day), 2x Boost runs 1h on Maps 1–2 (3/day), and Instant Hold Fill fills your Hold after 3 ads (once a day). Max 8 ads/day with a 15s cooldown (Hold Fill ads also use a 15s cooldown and do not count toward the 8).',
                 },
                 {
                   title: '5. Referral Program (@piratefleetx_bot)',
-                  body: 'Earn +50 Gold once your friend completes 3 Hold Claims, plus 10% claim commission (60 days) and 5% deposit commission. Transfer Partner Balance (>= 1 G) with a 50% Gold / 50% Upgrade split.',
+                  body: 'Earn +50 Gold once your friend completes 3 Hold Claims, plus 10% commission on the main Gold from their claims for 60 days and 5% commission on their deposits — all credited straight to your Gold balance. Older Partner Balance earnings (1 G minimum) can still be transferred with a 50% Gold / 50% Upgrade split.',
                 },
               ].map((card) => (
                 <div
