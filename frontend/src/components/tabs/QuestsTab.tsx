@@ -194,17 +194,6 @@ export function QuestsTab({
         </p>
       )}
 
-      {/* Milestone Quests */}
-      <div className="space-y-2">{milestoneQuests.map(renderQuest)}</div>
-
-      {/* Wallet Quests */}
-      {walletQuests.length > 0 && (
-        <>
-          <SectionLabel>Wallet Quests</SectionLabel>
-          <div className="space-y-2">{walletQuests.map(renderQuest)}</div>
-        </>
-      )}
-
       {/* Daily Ad Rewards */}
       <SectionLabel>Daily Ad Rewards</SectionLabel>
       <div className="pf-panel rounded-3xl p-3">
@@ -311,6 +300,17 @@ export function QuestsTab({
           )
         )}
       </div>
+
+      {/* Milestone Quests */}
+      <div className="space-y-2">{milestoneQuests.map(renderQuest)}</div>
+
+      {/* Wallet Quests */}
+      {walletQuests.length > 0 && (
+        <>
+          <SectionLabel>Wallet Quests</SectionLabel>
+          <div className="space-y-2">{walletQuests.map(renderQuest)}</div>
+        </>
+      )}
     </div>
   );
 
