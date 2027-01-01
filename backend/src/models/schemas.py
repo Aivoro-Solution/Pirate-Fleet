@@ -33,18 +33,51 @@ class DepositAddressResponse(BaseModel):
     address: str
 
 
+class TonProofDomain(BaseModel):
+    length_bytes: int = Field(..., alias="lengthBytes", ge=0, le=256)
+    value: str = Field(..., min_length=1, max_length=256)
+
+    model_config = {"populate_by_name": True}
+
+
+class TonProofItem(BaseModel):
+    timestamp: int = Field(..., ge=0)
+    domain: TonProofDomain
+    payload: str = Field(..., min_length=1, max_length=256)
+    signature: str = Field(..., min_length=1, max_length=256)  # base64 Ed25519 signature
+
+
+class TonProofSubmission(BaseModel):
+    """Wallet ownership proof from TON Connect (account + signed proof)."""
+
+    address: str = Field(..., min_length=6, max_length=128)
+    public_key: str = Field(..., min_length=32, max_length=128)  # hex
+    wallet_state_init: str = Field(..., min_length=1, max_length=8192)  # base64 BoC
+    proof: TonProofItem
+
+
+class TonProofPayloadResponse(BaseModel):
+    payload: str
+    expires_at: datetime
+
+
 class WithdrawRequest(BaseModel):
     network: Literal["USDT-BEP20", "USDT-TON", "USDT-Polygon"]
     address: str = Field(..., min_length=6, max_length=128)
     # Minimum is enforced in the service.
     amount_gold: float = Field(..., gt=0, le=100_000_000, allow_inf_nan=False)
     # TON Connect payout to the connected wallet: no network fee is taken
-    # from the player on this path (USDT-TON only).
+    # from the player on this path (USDT-TON only). The flag alone is
+    # never enough — a verified ton_proof for the destination wallet is
+    # required, otherwise the request is rejected.
     via_ton_connect: bool = False
+    ton_proof: TonProofSubmission | None = None
 
 
 class TonDepositIntentRequest(BaseModel):
-    sender_address: str = Field(..., min_length=6, max_length=128)
+    # The sender wallet is derived from the verified ton_proof, never
+    # from a client-supplied address.
+    ton_proof: TonProofSubmission
     # Minimum is enforced in the service.
     amount_usdt: float = Field(..., gt=0, le=10_000.0, allow_inf_nan=False)
 
@@ -55,6 +88,11 @@ class TonDepositIntentResponse(BaseModel):
     jetton_master: str
     sender_jetton_wallet: str
     amount_usdt: float
+    # Unique per intent; the frontend puts the memo in the jetton
+    # transfer's text comment and the query_id in its query_id field,
+    # so the player never types anything by hand.
+    memo: str
+    query_id: str
     expires_at: datetime
 
 
@@ -71,6 +109,7 @@ AD_PLACEMENTS = Literal[
     "free_crew",
     "hold_fill",
     "extra_treasure",
+    "streak_restore",
 ]
 
 
@@ -86,6 +125,24 @@ class AdSessionRequest(BaseModel):
 class AdSessionResponse(BaseModel):
     session_token: str
     min_watch_seconds: int
+    # Server-issued Monetag ymid for this ad show; the frontend
+    # passes it to show_XXX({ ymid, requestVar }) so the S2S
+    # postback can be matched back to this session.
+    ymid: str
+    # True when rewards credit only from the Monetag postback; the
+    # frontend then shows "Reward processing…" and polls game state.
+    s2s_required: bool = False
+
+
+class AdRewardRequest(BaseModel):
+    """In-game ad reward redemption. The one-time session token
+    travels in the POST body, never in a URL query string where it
+    would land in access logs (audit Low)."""
+
+    placement: AD_PLACEMENTS
+    map_id: int | None = None
+    transaction_id: str | None = None
+    session_token: str | None = None
 
 
 class ReferralFriendResponse(BaseModel):
@@ -95,6 +152,12 @@ class ReferralFriendResponse(BaseModel):
     bonus_unlocked: bool
     flagged: bool
     joined_at: datetime
+    # Real per-friend earnings credited to the referrer (signup bonus +
+    # claim commission + deposit commission) from the referral ledger.
+    earnings_gold: float = 0.0
+    bonus_gold: float = 0.0
+    claim_commission_gold: float = 0.0
+    deposit_commission_gold: float = 0.0
 
 
 class MapStateResponse(BaseModel):
@@ -131,6 +194,9 @@ class MapStateResponse(BaseModel):
     active_contract_count: int
     free_crew_count: int = 0
     free_crew_remaining_seconds: int = 0
+    # Per-harbor Instant Hold Fill progress (audit Low).
+    hold_fill_progress: int = 0
+    hold_fill_cooldown_remaining_seconds: int = 0
 
 
 class TransactionResponse(BaseModel):
@@ -253,13 +319,21 @@ class GameStateResponse(BaseModel):
     daily_hold_fill_ad_count: int = 0
     max_hold_fill_ads_per_day: int = 1
     hold_fill_progress: int = 0
-    hold_fill_ads_required: int = 10
+    hold_fill_ads_required: int = 3
     hold_fill_cooldown_remaining_seconds: int = 0
     daily_extra_treasure_ad_count: int = 0
     max_extra_treasure_ads_per_day: int = 1
     ad_cooldown_remaining_seconds: int
     daily_streak: int
     daily_streak_claimed_date: str | None
+    # 7-day check-in streak ladder state (UTC days).
+    streak_consecutive_days: int = 0
+    streak_today_day: int = 1
+    streak_today_reward: float = 200.0
+    streak_claimed_today: bool = False
+    streak_restore_available: bool = False
+    streak_broken_days: int = 0
+    streak_ladder: list[float] = []
     last_withdraw_at: datetime | None
     referral_link: str
     friends: list[ReferralFriendResponse]
@@ -284,6 +358,10 @@ class ClaimResponse(BaseModel):
 
 class AdRewardResponse(BaseModel):
     placement: str
+    # credited | already_credited | pending | no_reward | rejected.
+    # "pending" (S2S mode): the ad counted on the client but the
+    # reward lands only when Monetag's valued postback arrives.
+    status: str = "credited"
     reward_upgrade_gold: float
     reward_gold: float = 0
     boost_expires_at: datetime | None
@@ -293,6 +371,7 @@ class AdRewardResponse(BaseModel):
     free_crew_expires_at: datetime | None = None
     hold_fill_progress: int = 0
     hold_filled: bool = False
+    streak_restored: bool = False
     ad_claim_credits: int
     daily_ad_count: int
     state: GameStateResponse
