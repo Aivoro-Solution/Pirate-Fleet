@@ -166,7 +166,7 @@ def test_referral_bot_filter_60d_5pct_deposit_5050_transfer_and_ip_guard(db_sess
     t0 = datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
     game_service.init_or_get_user(db_session, telegram_id=401, username="cap_ref", now=t0)
 
-    # Friend joins -> +50 Gold NOT paid until 3 claims completed
+    # Friend joins -> +500 Gold NOT paid until 3 claims completed
     game_service.init_or_get_user(
         db_session,
         telegram_id=402,
@@ -186,7 +186,7 @@ def test_referral_bot_filter_60d_5pct_deposit_5050_transfer_and_ip_guard(db_sess
     assert float(ref_user.gold_balance) == pytest.approx(5_000.0)
     assert float(ref_user.partner_balance) == 0.0
 
-    # Claims 1 & 2: +50 bonus still NOT triggered; 10% commission on the
+    # Claims 1 & 2: +500 bonus still NOT triggered; 10% commission on the
     # claim's main Gold (5 Gold claim -> 4 main -> 0.4 commission) IS credited
     t_c = t0
     for i in range(2):
@@ -195,19 +195,19 @@ def test_referral_bot_filter_60d_5pct_deposit_5050_transfer_and_ip_guard(db_sess
         assert res.referral_signup_bonus_triggered is False
         assert res.partner_commission_credited == pytest.approx(0.4, abs=0.01)
 
-    # Claim 3: +50 Gold signup bonus triggers!
+    # Claim 3: +500 Gold signup bonus triggers!
     t_c += timedelta(minutes=48)
     res3 = game_service.claim_map_loot(db_session, telegram_id=402, map_id=1, now=t_c)
     assert res3.referral_signup_bonus_triggered is True
     db_session.refresh(ref_user)
-    # 5000 (deposit) + 0.4 * 3 (claims) + 50 (signup bonus) = 5051.2 main Gold
-    assert float(ref_user.gold_balance) == pytest.approx(5_051.2, abs=0.05)
+    # 5000 (deposit) + 0.4 * 3 (claims) + 500 (signup bonus) = 5501.2 main Gold
+    assert float(ref_user.gold_balance) == pytest.approx(5_501.2, abs=0.05)
 
     # Per-friend earnings are reported from the commission ledger
     ref_state = game_service.build_game_state(db_session, ref_user, now=t_c)
     friend_row = next(f for f in ref_state.friends if f.telegram_id == 402)
-    assert friend_row.earnings_gold == pytest.approx(5_051.2, abs=0.05)
-    assert friend_row.bonus_gold == pytest.approx(50.0)
+    assert friend_row.earnings_gold == pytest.approx(5_501.2, abs=0.05)
+    assert friend_row.bonus_gold == pytest.approx(500.0)
     assert friend_row.claim_commission_gold == pytest.approx(1.2, abs=0.05)
     assert friend_row.deposit_commission_gold == pytest.approx(5_000.0)
 
@@ -221,7 +221,7 @@ def test_referral_bot_filter_60d_5pct_deposit_5050_transfer_and_ip_guard(db_sess
     db_session.commit()
     transferred = game_service.transfer_partner_balance(db_session, telegram_id=401, now=t_day61)
     assert transferred.partner_balance == 0.0
-    assert transferred.gold_balance == pytest.approx(5_051.2 + 50.0, abs=0.05)
+    assert transferred.gold_balance == pytest.approx(5_501.2 + 50.0, abs=0.05)
     assert transferred.upgrade_gold_balance == pytest.approx(50.0, abs=0.05)
 
     # IP Abuse Guard: 4th account from same IP 1.2.3.4 under referrer 401 is flagged
