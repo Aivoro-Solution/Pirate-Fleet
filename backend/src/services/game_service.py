@@ -655,7 +655,9 @@ def backfill_referral_bonus_ledger(db: Session) -> int:
                     friend_id=friend.id,
                     source_type="bonus",
                     source_ref="signup_bonus",
-                    amount_gold=REFERRAL_SIGNUP_BONUS_GOLD,
+                    # Historical amount: legacy bonuses were paid at 50 Gold
+                    # before the bonus rose to 500; record what was paid.
+                    amount_gold=Decimal("50"),
                     credited_to="partner_legacy",
                     created_at=ensure_utc(friend.created_at),
                 )
@@ -1187,7 +1189,7 @@ def init_or_get_user(
     Create user + Map 1 (10 permanent starter pirates).
     - referred_by is immutable and blocks self-referral.
     - IP abuse guard flags referrals when > 3 accounts share signup_ip under one referrer.
-    - +50 Gold referral bonus is deferred until the friend completes 3 Hold Claims.
+    - +500 Gold referral bonus is deferred until the friend completes 3 Hold Claims.
     """
     now = now or _now_utc()
     existing = db.execute(
@@ -1495,7 +1497,7 @@ def claim_map_loot(
     Claim Hold gold under row locks:
     - Enforces rewarded ad gate for solo Map 1 users at >= 5 daily claims.
     - Applies 80% gold_balance / 20% upgrade_gold_balance split.
-    - Triggers +50 Gold referral bonus once friend completes 3 Hold Claims, plus
+    - Triggers +500 Gold referral bonus once friend completes 3 Hold Claims, plus
       10% commission on the claim's main Gold for 60 days post-signup into the
       referrer's Gold balance (ledgered per claim, idempotent).
     """
@@ -1560,7 +1562,7 @@ def claim_map_loot(
             select(User).where(User.id == user.referred_by_id).with_for_update()
         ).scalar_one_or_none()
         if referrer is not None and not user.referral_flagged:
-            # +50 Gold one-time bonus unlocked ONLY after 3 Hold Claims,
+            # +500 Gold one-time bonus unlocked ONLY after 3 Hold Claims,
             # credited straight to the referrer's Gold balance.
             if (
                 not user.referral_bonus_paid
