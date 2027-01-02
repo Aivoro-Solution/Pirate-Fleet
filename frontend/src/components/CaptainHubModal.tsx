@@ -637,7 +637,7 @@ export function CaptainHubModal({
                 },
                 {
                   title: '7. Referral Program (@piratefleetx_bot)',
-                  body: 'Earn +50 Gold once your friend completes 3 Hold Claims, plus 10% commission on the main Gold from their claims for 60 days and 5% commission on their deposits — all credited straight to your Gold balance. Older Partner Balance earnings (1 G minimum) can still be transferred with a 50% Gold / 50% Upgrade split.',
+                  body: 'Earn +500 Gold once your friend completes 3 Hold Claims, plus 10% commission on the main Gold from their claims for 60 days and 5% commission on their deposits — all credited straight to your Gold balance. Older Partner Balance earnings (1 G minimum) can still be transferred with a 50% Gold / 50% Upgrade split.',
                 },
                 {
                   title: '8. Living Harbor Weather',
