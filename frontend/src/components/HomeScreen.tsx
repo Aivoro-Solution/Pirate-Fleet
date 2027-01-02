@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Gift,
   Package,
   Play,
   Users,
@@ -32,8 +31,9 @@ interface HomeScreenProps {
   timeToFullSeconds: number | null;
   requiresAd: boolean;
   freeClaimsRemaining: number | null;
-  /** Streak bonus (Upgrade Gold) when today's check-in is still open. */
-  streakBonus: number | null;
+  /** Daily check-in lives on the Quests tab; Home only needs to know
+   *  whether today's check-in is done to time the Daily Bonus banner. */
+  streakClaimedToday: boolean;
   /** True when the Daily Bonus ad (+2,000 Upgrade Gold) is still unused today. */
   dailyBonusAdReady: boolean;
   hireCrewCost: number;
@@ -57,7 +57,6 @@ interface HomeScreenProps {
   onOpenHarbors: () => void;
   onHireCrew: (quantity: 1 | 10 | 50 | 'max') => void;
   onUpgradeHold: () => void;
-  onClaimStreak: () => void;
   onWatchDailyBonus: () => void;
   onClaim: () => { claimed: number; mainGold: number; upgradeGold: number; adRequired: boolean };
   onRequireAd: () => void;
@@ -76,7 +75,7 @@ export function HomeScreen({
   timeToFullSeconds,
   requiresAd,
   freeClaimsRemaining,
-  streakBonus,
+  streakClaimedToday,
   dailyBonusAdReady,
   hireCrewCost,
   bulkHireCosts,
@@ -94,24 +93,22 @@ export function HomeScreen({
   onOpenHarbors,
   onHireCrew,
   onUpgradeHold,
-  onClaimStreak,
   onWatchDailyBonus,
   onClaim,
   onRequireAd,
 }: HomeScreenProps) {
-  const showStreakBanner = streakBonus !== null;
-  const showBonusBanner = !showStreakBanner && dailyBonusAdReady;
+  const showBonusBanner = streakClaimedToday && dailyBonusAdReady;
   const [showHireCrew, setShowHireCrew] = useState(false);
   const [showUpgradeHold, setShowUpgradeHold] = useState(false);
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col px-2.5 pb-2 pt-2">
-      {/* Daily Bonus banner */}
-      {(showStreakBanner || showBonusBanner) && (
+      {/* Daily Bonus banner (after today's check-in is claimed on Quests) */}
+      {showBonusBanner && (
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="pf-panel pointer-events-auto relative overflow-hidden rounded-3xl px-3 py-2.5"
+          className="pf-panel pointer-events-auto relative mt-2 overflow-hidden rounded-3xl px-3 py-2.5"
         >
           <img
             src="/assets/chest.webp"
@@ -129,25 +126,15 @@ export function HomeScreen({
                 READY
               </p>
               <p className="mt-0.5 truncate text-[10px] font-bold text-sky-100/85">
-                {showStreakBanner
-                  ? `Check in for +${streakBonus} Upgrade Gold`
-                  : 'Watch one ad for +2,000 Upgrade Gold'}
+                Watch one ad for +2,000 Upgrade Gold
               </p>
             </div>
             <button
               type="button"
-              onClick={showStreakBanner ? onClaimStreak : onWatchDailyBonus}
+              onClick={onWatchDailyBonus}
               className="btn-gold flex shrink-0 items-center gap-1 rounded-2xl px-4 py-2.5 font-display text-sm active:scale-95 transition-transform cursor-pointer"
             >
-              {showStreakBanner ? (
-                <>
-                  <Gift className="h-4 w-4" /> CLAIM
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" /> WATCH
-                </>
-              )}
+              <Play className="h-4 w-4" /> WATCH
             </button>
           </div>
         </motion.div>
@@ -199,7 +186,7 @@ export function HomeScreen({
 
       {/* Floating crew card */}
       {isUnlocked && (
-        <div className="pointer-events-none -mt-14 flex justify-end">
+        <div className="pointer-events-none -mt-10 flex justify-end">
           <button
             type="button"
             onClick={() => setShowHireCrew(true)}
