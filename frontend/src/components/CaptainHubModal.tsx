@@ -621,15 +621,27 @@ export function CaptainHubModal({
                 },
                 {
                   title: '3. Sequential Harbors, Holds & 90-Day Crew',
-                  body: 'Unlock Maps 1 → 6 in order. Cargo Hold upgrades Lv. 1–10 add +25% capacity (+50% cost, rounded to 25). Map 1’s 10 starter pirates are permanent; hired pirates work for 90 days.',
+                  body: 'Unlock Maps 1 → 6 in order. Cargo Hold upgrades Lv. 1–10 add +25% capacity (+50% cost, rounded to 25). Map 1’s 10 starter pirates are permanent; hired pirates work for 90 days. On a locked harbor, watch one ad for 20% OFF the unlock price — the discount stays active for 10 minutes and can be used once.',
                 },
                 {
                   title: '4. Ad Rewards & Fair-Play Limits',
-                  body: 'Solo Map 1 players get 5 free claims/UTC day (6th+ needs a rewarded ad). Treasure Ads pay +500 Upgrade Gold (5/day), the Daily Bonus ad pays +2,000 Upgrade Gold (1/day), Free Crew adds +5 crew for 1h (2/day), 2x Boost runs 1h on Maps 1–2 (3/day), and Instant Hold Fill fills your Hold after 3 ads (once a day). Max 8 ads/day with a 15s cooldown (Hold Fill ads also use a 15s cooldown and do not count toward the 8).',
+                  body: 'You get 5 free claims per UTC day; the 6th and later claims need a rewarded ad. Treasure Ads pay +500 Upgrade Gold (5/day), then Extra Treasure pays +250 Upgrade Gold (1/day). The Daily Bonus ad pays +2,000 Upgrade Gold (1/day). Free Crew adds +5 crew for 1 hour (2/day). 2X Boost doubles earnings for 1 hour on Maps 1–2 (3/day). Instant Hold Fill fills your current Hold after 3 ads (once a day). Max 8 ads/day with a 15-second cooldown; Hold Fill ads use the same 15-second cooldown but do not count toward the 8. All daily counters reset at midnight UTC (05:30 IST).',
                 },
                 {
-                  title: '5. Referral Program (@piratefleetx_bot)',
+                  title: '5. Daily Check-In Streak',
+                  body: 'Claim your check-in on the Quests page every day to climb the 7-day ladder: 200 → 400 → 600 → 900 → 1,200 → 1,600 → 2,000 Upgrade Gold, then it wraps back to Day 1. Miss a day? Watch one ad to restore your streak. Resets at midnight UTC (05:30 IST).',
+                },
+                {
+                  title: '6. Fly the Pirate Flag — 10 Free Crew',
+                  body: 'Add @PirateFleetX_bot to your Telegram name and claim 10 extra crew members on the Quests page. They work for 90 days — but keep the name: if you remove it, the 10 crew are removed too.',
+                },
+                {
+                  title: '7. Referral Program (@piratefleetx_bot)',
                   body: 'Earn +50 Gold once your friend completes 3 Hold Claims, plus 10% commission on the main Gold from their claims for 60 days and 5% commission on their deposits — all credited straight to your Gold balance. Older Partner Balance earnings (1 G minimum) can still be transferred with a 50% Gold / 50% Upgrade split.',
+                },
+                {
+                  title: '8. Living Harbor Weather',
+                  body: 'The harbor sky is alive — sunshine, golden hour, clouds, rain and storms roll through, changing every 15 minutes. Weather is purely visual and does not change your earnings.',
                 },
               ].map((card) => (
                 <div
